@@ -1,7 +1,8 @@
 # The editor (this crate), its bridge to other languages (ffi/), and the
-# tool that writes the bridge's Swift (uniffi-bindgen/).
+# tool that writes the bridge's Swift (uniffi-bindgen/), and handwriting
+# recognition (handwriting/).
 [workspace]
-members = [".", "ffi", "uniffi-bindgen"]
+members = [".", "ffi", "uniffi-bindgen", "handwriting"]
 
 [package]
 name = "calamus"

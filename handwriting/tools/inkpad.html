@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Ink Pad</title>
+<style>
+  :root { --paper: #fffdf8; --ink: #1d1b16; --rule: #e6e0d2; --ui: #f1ece0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #1b1a17; --ink: #f2eee4; --rule: #34312b; --ui: #2a2824; }
+  }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font: 14px system-ui, sans-serif; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 16px; background: var(--ui); flex-wrap: wrap; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); }
+  canvas { display: block; width: 100%; height: calc(100% - 48px); touch-action: none; }
+  .hint { opacity: .7; }
+</style>
+</head>
+<body>
+<header>
+  <button id="save">Save ink.json</button>
+  <button id="undo">Undo</button>
+  <button id="clear">Clear</button>
+  <span class="hint">Write with a pen, finger or mouse. Saves in calamus-handwriting's Ink format, for <code>hw ink</code> and <code>hw scribble</code>.</span>
+</header>
+<canvas id="pad"></canvas>
+<script>
+const canvas = document.getElementById('pad');
+const ctx = canvas.getContext('2d');
+let strokes = [];
+let current = null;
+const t0 = performance.now();
+
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  canvas.width = r.width * devicePixelRatio;
+  canvas.height = r.height * devicePixelRatio;
+  draw();
+}
+
+function draw() {
+  const css = getComputedStyle(document.documentElement);
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = css.getPropertyValue('--rule');
+  ctx.lineWidth = 1;
+  for (let y = 60; y < canvas.height / devicePixelRatio; y += 60) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+  ctx.strokeStyle = css.getPropertyValue('--ink');
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const s of strokes.concat(current ? [current] : [])) {
+    for (let i = 1; i < s.points.length; i++) {
+      const a = s.points[i - 1], b = s.points[i];
+      ctx.lineWidth = 1 + 2.5 * (b.pressure ?? 0.5);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+  }
+}
+
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  const p = { x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp - t0 };
+  if (e.pointerType === 'pen') p.pressure = e.pressure;
+  return p;
+}
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  current = { points: [point(e)] };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!current) return;
+  for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) current.points.push(point(c));
+  draw();
+});
+const end = () => { if (current) { strokes.push(current); current = null; draw(); } };
+canvas.addEventListener('pointerup', end);
+canvas.addEventListener('pointercancel', end);
+
+document.getElementById('undo').onclick = () => { strokes.pop(); draw(); };
+document.getElementById('clear').onclick = () => { strokes = []; draw(); };
+document.getElementById('save').onclick = () => {
+  const blob = new Blob([JSON.stringify({ strokes })], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ink.json';
+  a.click();
+};
+addEventListener('resize', resize);
+resize();
+</script>
+</body>
+</html>

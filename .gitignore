@@ -29,3 +29,6 @@ fonts/fetched/
 # SwiftPM (CalamusKit)
 .build/
 .swiftpm/
+
+# Handwriting fixtures downloaded by handwriting/fixtures/fetch.sh
+handwriting/fixtures/fetched/
