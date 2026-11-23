@@ -190,6 +190,8 @@ fn image_backends() -> Vec<String> {
     v.push("lines+trocr");
     #[cfg(all(feature = "trocr", feature = "ocrs"))]
     v.push("ocrs+trocr");
+    #[cfg(feature = "claude")]
+    v.extend(["claude-haiku", "claude-sonnet", "claude-opus"]);
     #[cfg(feature = "ocrs")]
     v.push("ocrs");
     #[cfg(feature = "tesseract")]
@@ -228,6 +230,13 @@ fn image_backend(name: &str) -> Result<Box<dyn ImageRecognizer>> {
     Ok(match name {
         #[cfg(all(feature = "vision", target_vendor = "apple"))]
         "vision" => Box::new(calamus_handwriting::backends::vision::AppleVision::default()),
+        #[cfg(feature = "claude")]
+        claude if claude.starts_with("claude-") => {
+            let tier = claude.trim_start_matches("claude-");
+            Box::new(calamus_handwriting::backends::claude::Claude::from_env(
+                format!("claude-{tier}-5-5"),
+            )?)
+        }
         #[cfg(feature = "tesseract")]
         "tesseract" => Box::new(calamus_handwriting::backends::tesseract::Tesseract::default()),
         #[cfg(feature = "ocrs")]
@@ -261,41 +270,75 @@ fn ink_backend(name: &str) -> Result<Box<dyn InkRecognizer>> {
 
 /// Writes `text` in Hershey Script Simplex, one stroke per pen-down, with
 /// made-up but plausible timing (10 ms a point, 120 ms between strokes).
+///
+/// `{font:chars}` writes `chars` in another Hershey font from
+/// `fixtures/fetched/<font>.jhf` (`greek`, `mathlow`, `mathupp`: each maps
+/// ASCII to its own glyphs), and `{sub:chars}` / `{sup:chars}` write small
+/// and low or high, for H₂O and x².
 fn hershey_ink(text: &str) -> Result<Ink> {
-    let font_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/fetched/scripts.jhf");
-    let font = std::fs::read_to_string(&font_path).map_err(|e| {
-        format!(
-            "{}: {e} (run handwriting/fixtures/fetch.sh)",
-            font_path.display()
-        )
-    })?;
-    let glyphs = parse_jhf(&font);
     let scale = 2.0;
     let (mut pen_x, mut pen_y, mut t) = (0.0f32, 0.0f32, 0.0f64);
     let mut ink = Ink::default();
-    for c in text.chars() {
-        if c == '\n' {
-            pen_x = 0.0;
-            pen_y += 40.0 * scale;
-            continue;
+    for (font, size, rise, run) in spans(text) {
+        let glyphs = load_font(font)?;
+        let s = scale * size;
+        for c in run.chars() {
+            if c == '\n' {
+                pen_x = 0.0;
+                pen_y += 40.0 * scale;
+                continue;
+            }
+            let Some(g) = (c as usize).checked_sub(32).and_then(|i| glyphs.get(i)) else {
+                continue;
+            };
+            for stroke in &g.strokes {
+                let points = stroke
+                    .iter()
+                    .map(|&(x, y)| {
+                        t += 10.0;
+                        Point::at(pen_x + (x - g.left) * s, pen_y + rise * scale + y * s, t)
+                    })
+                    .collect();
+                ink.push(Stroke::new(points));
+                t += 120.0;
+            }
+            pen_x += (g.right - g.left) * s;
         }
-        let Some(g) = (c as usize).checked_sub(32).and_then(|i| glyphs.get(i)) else {
-            continue;
-        };
-        for stroke in &g.strokes {
-            let points = stroke
-                .iter()
-                .map(|&(x, y)| {
-                    t += 10.0;
-                    Point::at(pen_x + (x - g.left) * scale, pen_y + y * scale, t)
-                })
-                .collect();
-            ink.push(Stroke::new(points));
-            t += 120.0;
-        }
-        pen_x += (g.right - g.left) * scale;
     }
     Ok(ink)
+}
+
+/// Splits `{font:chars}` markup into (font, size, baseline shift, text).
+fn spans(text: &str) -> Vec<(&str, f32, f32, &str)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push(("scripts", 1.0, 0.0, &rest[..open]));
+        let Some(close) = rest[open..].find('}') else {
+            break;
+        };
+        let inner = &rest[open + 1..open + close];
+        let (name, chars) = inner.split_once(':').unwrap_or(("scripts", inner));
+        out.push(match name {
+            "sub" => ("scripts", 0.6, 6.0, chars),
+            "sup" => ("scripts", 0.6, -9.0, chars),
+            font => (font, 1.0, 0.0, chars),
+        });
+        rest = &rest[open + close + 1..];
+    }
+    out.push(("scripts", 1.0, 0.0, rest));
+    out
+}
+
+fn load_font(name: &str) -> Result<Vec<Glyph>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("fixtures/fetched/{name}.jhf"));
+    let font = std::fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "{}: {e} (run handwriting/fixtures/fetch.sh)",
+            path.display()
+        )
+    })?;
+    Ok(parse_jhf(&font))
 }
 
 struct Glyph {

@@ -5,7 +5,7 @@
 #
 # scripts.jhf: Hershey "Script Simplex", a cursive single-stroke font from
 # the 1967 Hershey set, used to synthesize handwriting-like ink for trying
-# recognizers. The Hershey fonts are free to use with the original notice;
+# recognizers; greek, mathlow and mathupp for symbols. The Hershey fonts are free to use with the original notice;
 # this copy is from kamalmostafa/hershey-fonts.
 set -eu
 
@@ -17,6 +17,9 @@ hershey=https://raw.githubusercontent.com/kamalmostafa/hershey-fonts/1356bf2f83d
 
 # name, SHA-256, where from
 files="
+greek.jhf 827d2e1dc4f5a5a235efd7c78d30b559822a7c7f3984206c41d382bd14e2ce29 $hershey
+mathlow.jhf 746f23a6dfd61adee3a33819e8d57df3a9f42421e5d2337b9ed0efa2d70e87a1 $hershey
+mathupp.jhf 2b73f9c3ef94194597186a23a588e5a9d1ddbd9bf3961a5f2b49f95a721e617e $hershey
 scripts.jhf 6b391b2ea3a0771cf18caff0ed111db3d05681fa586d423a740cc0b2b155a873 $hershey
 "
 

@@ -66,6 +66,7 @@ which is a product decision.
 
 | backend | feature | reads | where it runs | notes |
 |---|---|---|---|---|
+| Claude | `claude` | images (ink via `Rasterized`) | Anthropic's servers | Haiku / Sonnet / Opus 5.5. **Sends the image to Anthropic**; paid per call. Key or proxy is configurable (BYOK or subscription). |
 | Google Input Tools | `google` | ink | Google's servers | Unofficial endpoint. **Sends the ink to Google.** ~100 languages, CJK. |
 | Apple Vision | `vision` | images (ink via `Rasterized`) | on device, Apple only | `VNRecognizeTextRequest`, accurate mode. Free; reads handwriting. |
 | TrOCR | `trocr` (`trocr-metal`) | one line per image | on device, pure Rust (candle) | `microsoft/trocr-base-handwritten`, trained on IAM. English. 1.3 GB download. |
@@ -87,8 +88,8 @@ Models download on first use into `~/Library/Caches/calamus-handwriting`
   models). It isn't in Homebrew, and Google covers CJK for now.
 - **Windows Ink InkAnalyzer**: on device on Windows only.
 - **Cloud image OCR** (Azure AI Vision Read, Google Cloud Vision, AWS
-  Textract) and **Claude's vision**: very good on handwritten pages, but paid
-  and online. Any of them fits behind `ImageRecognizer` as a small HTTP backend.
+  Textract), and math-specific recognizers (Mathpix, MyScript Math, Pix2Text,
+  TexTeller). Each would fit behind `ImageRecognizer`.
 
 ## Trying them
 
@@ -132,3 +133,30 @@ real handwriting, so take them as a smoke test, not a ranking.
 The next step is a real test set: a few dozen lines written on the ink pad
 (ink and its rendering), and some photographed pages. We'd score them by
 character error rate across backends, and on a CJK sample for the CJK goal.
+
+### Symbols: Greek, math, chemistry
+
+15 lines of notes-style symbols (Greek letters, `Δ = b² - 4ac`, `5 μm at 37°C`,
+`2H₂ + O₂ → 2H₂O`, `∫ x dx`, `∂f/∂x`, `a ≠ b`, `n → ∞`, …), synthesized from
+Hershey's Greek and math fonts (`hw synth "{greek:D} = b{sup:2} - 4ac"`), read
+as rasterized ink. Scored after the normalization search would do anyway
+(NFKC, so ₂ → 2 and ϑ → θ; ∑ → Σ; case and spaces ignored):
+
+| | google | vision | trocr | claude-haiku | claude-sonnet | claude-opus |
+|---|---|---|---|---|---|---|
+| exact lines | 2/15 | 0/15 | 1/15 | 15/15 | 15/15 | 15/15 |
+| mean character error | 43% | 56% | 72% | 0% | 0% | 0% |
+| time per line | ~0.2 s | ~0.25 s | ~4 s* | ~0.6 s | ~1.3 s | ~1.1 s |
+
+All three Claude models used `effort: low`. The whole run cost about $0.03:
+$0.0005 for Haiku, $0.008 for Sonnet and $0.018 for Opus. The set is too easy
+to separate the three Claude tiers. Real handwriting will.
+
+The `claude` backend asks for its answer through structured outputs. Each
+line comes back with the spans that could be read another way (`ß`/`β`,
+`n`/`η`, `b`/`ℓ`), and every alternative becomes another `Candidate`. Search
+can index all of them. Over two Haiku runs of this set, the best reading was
+right on 14 of 15 lines each time, and the right reading was somewhere in the
+candidates on 15 of 15. The misses were `ℓ²` for `b²` in one run and the florin `ƒ` for
+`f` in the other. The schema and the longer prompt raise a call from about 210 to about
+730 input tokens, still about $0.0001 a line on Haiku.

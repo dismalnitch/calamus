@@ -1,8 +1,8 @@
 # The editor (this crate), its bridge to other languages (ffi/), and the
-# tool that writes the bridge's Swift (uniffi-bindgen/), and handwriting
-# recognition (handwriting/).
+# tool that writes the bridge's Swift (uniffi-bindgen/), handwriting
+# recognition (handwriting/), and explainable search folding (fold/).
 [workspace]
-members = [".", "ffi", "uniffi-bindgen", "handwriting"]
+members = [".", "ffi", "uniffi-bindgen", "handwriting", "fold"]
 
 [package]
 name = "calamus"

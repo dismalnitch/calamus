@@ -23,6 +23,9 @@ trocr = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:ure
 # Run TrOCR on the GPU through Metal.
 trocr-metal = ["trocr", "candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
 # Apple's Vision framework (VNRecognizeTextRequest), macOS and iOS only.
+# Claude (Anthropic API) reading images of handwriting. Needs an API key or a
+# proxy that holds one; sends the image to Anthropic.
+claude = ["dep:ureq", "dep:base64"]
 vision = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-vision", "dep:objc2-core-foundation"]
 
 [dependencies]
@@ -31,6 +34,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
 
 ureq = { version = "3.5.2", optional = true }
+base64 = { version = "0.23.1", optional = true }
 tesseract = { version = "0.15.2", optional = true }
 ocrs = { version = "0.14.0", optional = true }
 rten = { version = "0.28.0", optional = true }
