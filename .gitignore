@@ -25,3 +25,7 @@ rustc-ice-*.txt
 
 # Test fonts too big for git, downloaded by fonts/fetch.sh
 fonts/fetched/
+
+# SwiftPM (CalamusKit)
+.build/
+.swiftpm/

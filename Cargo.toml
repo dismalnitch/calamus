@@ -1,3 +1,8 @@
+# The editor (this crate), its bridge to other languages (ffi/), and the
+# tool that writes the bridge's Swift (uniffi-bindgen/).
+[workspace]
+members = [".", "ffi", "uniffi-bindgen"]
+
 [package]
 name = "calamus"
 version = "0.1.0"

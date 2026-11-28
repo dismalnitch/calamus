@@ -1,0 +1,835 @@
+// A text block edited in Calamus, on the Mac: the AppKit side of what
+// `CalamusTextView` is on iPad. The text, selection, marked text and layout
+// live in Rust (`CalamusEditor`); this view adapts AppKit's text input
+// (`NSTextInputClient`) to it and draws the glyphs it hands back.
+//
+// The same walking skeleton: one font and its fallbacks, no undo. Unlike
+// UIKit, AppKit draws nothing for us: the cursor, the selection and the
+// flag on the cursor are drawn here. The cursor's flag is clicked to flip
+// its side; the rest is in the context menu.
+#if os(macOS)
+import AppKit
+import Carbon.HIToolbox
+import CoreText
+import CalamusFFI
+import SwiftUI
+
+final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
+    static let size: CGFloat = 17
+    static let lineHeight: CGFloat = 24
+
+    private let editor: CalamusEditor?
+    private let fonts: [CTFont]
+    private var lines: [EditLine] = []
+    /// The text last handed in from outside, or last reported out.
+    private var synced: String
+
+    var placeholder = "" { didSet { needsDisplay = true } }
+    /// The text changed here (typing, deleting, composing).
+    var onTextChange: ((String) -> Void)?
+    /// And with it the editor's history, to keep beside the text.
+    var onHistoryChange: ((Data) -> Void)?
+    /// Return, when someone's listening: the text is cut at the cursor and
+    /// they're handed what's kept and what came after it (a new paragraph).
+    var onReturn: ((_ head: String, _ tail: String) -> Void)?
+    /// Backspace at the very start. Say true to have taken it (joined this
+    /// paragraph to the one before, say).
+    var onJoin: (() -> Bool)?
+
+    /// Put the cursor at a UTF-16 offset.
+    func placeCaret(_ offset: Int) {
+        guard let editor else { return }
+        let at = UInt32(max(0, min(offset, Int(editor.length()))))
+        editor.setSelection(range: EditRange(start: at, end: at))
+        anchor = nil
+        reload()
+        touched()
+    }
+
+    /// Cut the text at the cursor for `onReturn`. False if nobody's
+    /// listening or an input method is mid-word.
+    private func breakParagraph() -> Bool {
+        guard let editor, let onReturn, editor.marked() == nil else { return false }
+        let s = editor.selection()
+        let tail = editor.textIn(range: EditRange(start: s.end, end: editor.length()))
+        change { $0.replace(range: EditRange(start: s.start, end: editor.length()), text: "") }
+        onReturn(editor.text(), tail)
+        return true
+    }
+
+    /// Backspace at the start of the text, offered to `onJoin`.
+    private func joinBefore() -> Bool {
+        guard let editor, let onJoin, editor.marked() == nil else { return false }
+        let s = editor.selection()
+        return s.start == 0 && s.end == 0 && onJoin()
+    }
+
+    var onFocusChange: ((Bool) -> Void)?
+
+    /// Whether the keyboard up now types right to left, once it's said.
+    private var keyboardRightToLeft: Bool?
+    /// Where a selection being stretched (shift, or a drag) is fixed.
+    private var anchor: Int?
+    /// The column up and down keep to, until the cursor moves sideways.
+    private var goalX: Double?
+    private var cursorShows = true
+    private var blink: Timer?
+
+    /// A view of `text`, taken up from `history` if there's one kept.
+    /// `writer` is this device's person.
+    init(text: String, history: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = []) {
+        let loaded = CalamusFonts.loaded
+        fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, Self.size, nil) }
+        editor = loaded.first.map { first in
+            CalamusEditor.open(
+                history: history ?? Data(), writer: writer,
+                text: text, font: first.shaping, fallback: loaded.dropFirst().map(\.shaping),
+                size: Self.size, lineHeight: Self.lineHeight, width: 300)
+        }
+        synced = text
+        super.init(frame: .zero)
+        if document, let editor {
+            isDocument = true
+            editor.setDocument(on: true)
+            // A draft with no history yet takes its kinds from outside.
+            if history == nil {
+                for (block, kind) in zip(editor.blocks(), kinds) where kind != .text {
+                    editor.setKindAt(offset: block.range.start, kind: kind)
+                }
+            }
+            synced = editor.text()
+        }
+        editor?.setStaysPut(on: CalamusSettings.cursorStaysPut.isOn)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(staysPutChanged), name: UserDefaults.didChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardChanged),
+            name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
+        reload()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: A document
+
+    /// Whether the text is a whole document: paragraphs with kinds.
+    private var isDocument = false
+    /// Told the paragraphs as set, and which the cursor's in, whenever
+    /// either changes.
+    var onBlocksChange: (([EditBlock], Int?) -> Void)?
+    private var reported: ([EditBlock], Int?) = ([], nil)
+
+    private func reportBlocks() {
+        guard isDocument, let editor else { return }
+        let blocks = editor.blocks()
+        let at = editor.selection().start
+        let current = isFocused ? blocks.firstIndex { $0.range.start <= at && at <= $0.range.end } : nil
+        guard blocks != reported.0 || current != reported.1 else { return }
+        reported = (blocks, current)
+        // Not during a view update: this lands in SwiftUI state.
+        DispatchQueue.main.async { [weak self] in self?.onBlocksChange?(blocks, current) }
+    }
+
+    /// A change to the document that may leave its text alone (a kind):
+    /// the history's told of it either way.
+    private func changeDocument(_ body: (CalamusEditor) -> Void) {
+        guard let editor else { return }
+        let before = editor.text()
+        change(body)
+        if editor.text() == before { onHistoryChange?(editor.history()) }
+        reportBlocks()
+    }
+
+    /// Make the paragraph at `offset` a kind, or with none, every
+    /// paragraph the selection touches.
+    func setKind(_ kind: EditKind, at offset: Int?) {
+        changeDocument { editor in
+            if let offset {
+                editor.setKindAt(offset: UInt32(offset), kind: kind)
+            } else {
+                editor.setKind(kind: kind)
+            }
+        }
+    }
+
+    func moveBlock(_ block: EditBlock, before: UInt32?) {
+        changeDocument { $0.moveBlocks(range: block.range, before: before) }
+    }
+
+    func removeBlock(_ block: EditBlock) {
+        changeDocument { editor in
+            // With its break; the document's first keeps the opening one.
+            let only = editor.blocks().count == 1
+            let start = only ? block.range.start : block.range.start - 1
+            if block.range.start == 1, !only {
+                editor.replace(range: EditRange(start: 1, end: block.range.end + 1), text: "")
+            } else {
+                editor.replace(range: EditRange(start: start, end: block.range.end), text: "")
+            }
+        }
+    }
+
+    /// A new paragraph after the one the cursor's in.
+    func addParagraph(_ text: String, kind: EditKind) {
+        changeDocument { editor in
+            let at = editor.selection().end
+            let end = editor.blocks().first { $0.range.start <= at && at <= $0.range.end }?.range.end ?? editor.length()
+            editor.replace(range: EditRange(start: end, end: end), text: "\n" + text)
+            editor.setKindAt(offset: end + 1, kind: kind)
+        }
+    }
+
+    /// Take the keyboard with the cursor at `offset`.
+    func focusDocument(at offset: Int) {
+        window?.makeFirstResponder(self)
+        placeCaret(offset)
+    }
+
+    // Top-left origin, as the editor's lines are.
+    override var isFlipped: Bool { true }
+
+    // MARK: From outside
+
+    /// The text as it is here.
+    var text: String { editor?.text() ?? synced }
+
+    /// Take text from outside (the block changed somewhere else). Text this
+    /// view already has, or already reported, changes nothing.
+    func sync(_ text: String) {
+        guard text != synced else { return }
+        synced = text
+        guard let editor, editor.text() != text else { return }
+        editor.setText(text: text)
+        anchor = nil
+        reload()
+    }
+
+    /// How tall the text is set `width` wide.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        guard let editor else { return Self.lineHeight }
+        editor.setWidth(width: Double(width))
+        return CGFloat(editor.height())
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: CGFloat(editor?.height() ?? Double(Self.lineHeight)))
+    }
+
+    override func layout() {
+        super.layout()
+        editor?.setWidth(width: Double(bounds.width))
+        reload()
+    }
+
+    // MARK: Focus
+
+    override var acceptsFirstResponder: Bool { editor != nil }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            keyboardRightToLeft = Self.keyboardIsRightToLeft()
+            onFocusChange?(true)
+            startBlinking()
+            needsDisplay = true
+        }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onFocusChange?(false)
+            blink?.invalidate()
+            blink = nil
+            needsDisplay = true
+        }
+        return resigned
+    }
+
+    private var isFocused: Bool { window?.firstResponder === self }
+
+    private func startBlinking() {
+        blink?.invalidate()
+        cursorShows = true
+        blink = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cursorShows.toggle()
+                self.needsDisplay = true
+            }
+        }
+    }
+
+    /// The cursor's just moved or the text changed: show it at once.
+    private func touched() {
+        reportBlocks()
+        if isFocused { startBlinking() }
+        inputContext?.invalidateCharacterCoordinates()
+        needsDisplay = true
+    }
+
+    /// Whether the current keyboard layout types a script that runs right
+    /// to left.
+    private static func keyboardIsRightToLeft() -> Bool? {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let property = TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages) else { return nil }
+        let languages = Unmanaged<CFArray>.fromOpaque(property).takeUnretainedValue() as? [String]
+        guard let first = languages?.first else { return nil }
+        return NSLocale.characterDirection(forLanguage: first) == .rightToLeft
+    }
+
+    /// The keyboard's language changed. At the edge of text that runs the
+    /// other way from what's round it, the cursor goes to the side the new
+    /// keyboard types on: where its letters will show.
+    @objc private func keyboardChanged() {
+        guard isFocused, let editor, let rightToLeft = Self.keyboardIsRightToLeft() else { return }
+        keyboardRightToLeft = rightToLeft
+        _ = editor.face(rightToLeft: rightToLeft)
+        touched()
+    }
+
+    @objc private func staysPutChanged() {
+        guard let editor, editor.staysPut() != CalamusSettings.cursorStaysPut.isOn else { return }
+        editor.setStaysPut(on: CalamusSettings.cursorStaysPut.isOn)
+        needsDisplay = true
+    }
+
+    // MARK: Changes
+
+    private func reload() {
+        let before = lines.last.map { $0.top + $0.height }
+        lines = editor?.lines() ?? []
+        if before != lines.last.map({ $0.top + $0.height }) { invalidateIntrinsicContentSize() }
+        needsDisplay = true
+    }
+
+    /// Wraps every change to the text made here, then tells whoever's
+    /// listening.
+    private func change(_ body: (CalamusEditor) -> Void) {
+        guard let editor else { return }
+        body(editor)
+        anchor = nil
+        goalX = nil
+        reload()
+        touched()
+        let now = editor.text()
+        if now != synced {
+            synced = now
+            onTextChange?(now)
+            onHistoryChange?(editor.history())
+        }
+    }
+
+    private func cg(_ r: EditRect) -> CGRect {
+        CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+    }
+
+    private func edit(_ r: NSRange) -> EditRange {
+        EditRange(start: UInt32(max(0, r.location)), end: UInt32(max(0, r.location + r.length)))
+    }
+
+    // MARK: The cursor and the selection
+
+    /// The end of the selection that moves: the one that isn't the anchor.
+    private var head: Int {
+        guard let editor else { return 0 }
+        let s = editor.selection()
+        guard let anchor else { return Int(s.end) }
+        return anchor == Int(s.start) ? Int(s.end) : Int(s.start)
+    }
+
+    /// Where the moving end is, as a place.
+    private var headPlace: EditPlace {
+        guard let editor else { return EditPlace(offset: 0, affinity: .downstream) }
+        let s = editor.selection()
+        if s.start == s.end { return editor.caret() }
+        return EditPlace(offset: UInt32(head), affinity: head == Int(s.end) ? .upstream : .downstream)
+    }
+
+    /// Put the cursor at `place`, or with `extending`, stretch the
+    /// selection to it from where it's fixed.
+    private func move(to place: EditPlace, extending: Bool) {
+        guard let editor else { return }
+        if extending {
+            let fixed = anchor ?? head
+            anchor = fixed
+            let to = Int(place.offset)
+            if to == fixed {
+                editor.setCaret(at: place)
+            } else {
+                editor.setSelection(range: EditRange(start: UInt32(min(fixed, to)), end: UInt32(max(fixed, to))))
+            }
+        } else {
+            anchor = nil
+            editor.setCaret(at: place)
+        }
+        touched()
+    }
+
+    private func sideways(right: Bool, extending: Bool) {
+        guard let editor else { return }
+        goalX = nil
+        let s = editor.selection()
+        if !extending, s.start != s.end {
+            // A selection gives way to the end the arrow points at.
+            let ends = [EditPlace(offset: s.start, affinity: .downstream), EditPlace(offset: s.end, affinity: .upstream)]
+            let xs = ends.map { editor.caretRect(at: $0).x }
+            let pick = (xs[0] <= xs[1]) == right ? ends[1] : ends[0]
+            return move(to: pick, extending: false)
+        }
+        guard let next = editor.placeBeside(at: headPlace, right: right) else { return }
+        move(to: next, extending: extending)
+    }
+
+    private func vertical(lines count: Int32, extending: Bool) {
+        guard let editor else { return }
+        let from = headPlace
+        let x = goalX ?? editor.caretRect(at: from).x
+        let to = editor.placeByLines(at: from, lines: count, goalX: x)
+            ?? EditPlace(offset: count < 0 ? 0 : editor.length(), affinity: .downstream)
+        move(to: to, extending: extending)
+        goalX = x
+    }
+
+    /// The line's end at the cursor's height, on the left or the right.
+    private func lineEdge(right: Bool, extending: Bool) {
+        guard let editor else { return }
+        let r = editor.caretRect(at: headPlace)
+        goalX = nil
+        move(to: editor.closestPlace(x: right ? Double(bounds.width) + 1 : -1, y: r.y + r.height / 2), extending: extending)
+    }
+
+    private func byWord(forward: Bool, extending: Bool) {
+        guard let editor else { return }
+        goalX = nil
+        let to = editor.offsetByUnits(
+            offset: UInt32(head), unit: .word, edge: forward ? .end : .start, count: forward ? 1 : -1)
+        move(to: EditPlace(offset: to, affinity: forward ? .upstream : .downstream), extending: extending)
+    }
+
+    private func deleteRange(_ range: EditRange) {
+        guard range.start != range.end else { return }
+        change { $0.replace(range: range, text: "") }
+    }
+
+    // MARK: Keys
+
+    override func keyDown(with event: NSEvent) {
+        interpretKeyEvents([event])
+    }
+
+    override func doCommand(by selector: Selector) {
+        guard let editor else { return }
+        let s = editor.selection()
+        switch selector {
+        case #selector(moveLeft(_:)): sideways(right: false, extending: false)
+        case #selector(moveRight(_:)): sideways(right: true, extending: false)
+        case #selector(moveLeftAndModifySelection(_:)): sideways(right: false, extending: true)
+        case #selector(moveRightAndModifySelection(_:)): sideways(right: true, extending: true)
+        case #selector(moveUp(_:)): vertical(lines: -1, extending: false)
+        case #selector(moveDown(_:)): vertical(lines: 1, extending: false)
+        case #selector(moveUpAndModifySelection(_:)): vertical(lines: -1, extending: true)
+        case #selector(moveDownAndModifySelection(_:)): vertical(lines: 1, extending: true)
+        case #selector(moveWordLeft(_:)), #selector(moveWordBackward(_:)): byWord(forward: false, extending: false)
+        case #selector(moveWordRight(_:)), #selector(moveWordForward(_:)): byWord(forward: true, extending: false)
+        case #selector(moveWordLeftAndModifySelection(_:)), #selector(moveWordBackwardAndModifySelection(_:)):
+            byWord(forward: false, extending: true)
+        case #selector(moveWordRightAndModifySelection(_:)), #selector(moveWordForwardAndModifySelection(_:)):
+            byWord(forward: true, extending: true)
+        case #selector(moveToLeftEndOfLine(_:)), #selector(moveToBeginningOfLine(_:)):
+            lineEdge(right: false, extending: false)
+        case #selector(moveToRightEndOfLine(_:)), #selector(moveToEndOfLine(_:)):
+            lineEdge(right: true, extending: false)
+        case #selector(moveToLeftEndOfLineAndModifySelection(_:)), #selector(moveToBeginningOfLineAndModifySelection(_:)):
+            lineEdge(right: false, extending: true)
+        case #selector(moveToRightEndOfLineAndModifySelection(_:)), #selector(moveToEndOfLineAndModifySelection(_:)):
+            lineEdge(right: true, extending: true)
+        case #selector(moveToBeginningOfDocument(_:)):
+            move(to: EditPlace(offset: 0, affinity: .downstream), extending: false)
+        case #selector(moveToEndOfDocument(_:)):
+            move(to: EditPlace(offset: editor.length(), affinity: .downstream), extending: false)
+        case #selector(moveToBeginningOfDocumentAndModifySelection(_:)):
+            move(to: EditPlace(offset: 0, affinity: .downstream), extending: true)
+        case #selector(moveToEndOfDocumentAndModifySelection(_:)):
+            move(to: EditPlace(offset: editor.length(), affinity: .downstream), extending: true)
+        case #selector(deleteBackward(_:)):
+            if !joinBefore() { change { $0.deleteBackward() } }
+        case #selector(deleteForward(_:)):
+            if s.start != s.end {
+                deleteRange(s)
+            } else {
+                deleteRange(EditRange(start: s.end, end: editor.offsetByClusters(offset: s.end, count: 1)))
+            }
+        case #selector(deleteWordBackward(_:)):
+            if s.start != s.end {
+                deleteRange(s)
+            } else {
+                let from = editor.offsetByUnits(offset: s.end, unit: .word, edge: .start, count: -1)
+                deleteRange(EditRange(start: from, end: s.end))
+            }
+        case #selector(deleteToBeginningOfLine(_:)):
+            let r = editor.caretRect(at: editor.caret())
+            let from = editor.closestPlace(x: -1, y: r.y + r.height / 2).offset
+            deleteRange(EditRange(start: min(from, s.start), end: s.end))
+        case #selector(insertNewline(_:)):
+            if !breakParagraph() { insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        case #selector(insertLineBreak(_:)), #selector(insertNewlineIgnoringFieldEditor(_:)):
+            insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+        case #selector(insertTab(_:)):
+            insertText("\t", replacementRange: NSRange(location: NSNotFound, length: 0))
+        case #selector(selectAll(_:)):
+            selectAll(nil)
+        default:
+            break
+        }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let editor else { return }
+        anchor = 0
+        editor.setSelection(range: EditRange(start: 0, end: editor.length()))
+        touched()
+    }
+
+    @objc func copy(_ sender: Any?) {
+        guard let editor else { return }
+        let s = editor.selection()
+        guard s.start != s.end else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(editor.textIn(range: s), forType: .string)
+    }
+
+    @objc func cut(_ sender: Any?) {
+        guard let editor else { return }
+        copy(sender)
+        deleteRange(editor.selection())
+    }
+
+    @objc func paste(_ sender: Any?) {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    // MARK: The mouse
+
+    private func place(at event: NSEvent) -> EditPlace? {
+        guard let editor else { return nil }
+        let p = convert(event.locationInWindow, from: nil)
+        return editor.closestPlace(x: Double(p.x), y: Double(p.y))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let editor else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if let flag = flagRect(), flag.insetBy(dx: -6, dy: -6).contains(point) {
+            return flipSide(nil)
+        }
+        guard let place = place(at: event) else { return }
+        goalX = nil
+        if event.clickCount >= 2 {
+            let unit: EditUnit = event.clickCount == 2 ? .word : .paragraph
+            if let r = editor.unitRangeAt(offset: place.offset, unit: unit) {
+                anchor = Int(r.start)
+                editor.setSelection(range: r)
+                return touched()
+            }
+        }
+        if event.modifierFlags.contains(.shift) {
+            return move(to: place, extending: true)
+        }
+        move(to: place, extending: false)
+        // A click on a spot two places share takes the side the keyboard
+        // types on.
+        if let keyboardRightToLeft, editor.settle(rightToLeft: keyboardRightToLeft) { touched() }
+        anchor = Int(editor.selection().end)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let place = place(at: event) else { return }
+        move(to: place, extending: true)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .iBeam)
+    }
+
+    /// Put the cursor on its other side and hold it there.
+    @objc private func flipSide(_ sender: Any?) {
+        guard let editor, editor.flipSide() else { return }
+        anchor = nil
+        touched()
+    }
+
+    @objc private func toggleStaysPut(_ sender: Any?) {
+        CalamusSettings.cursorStaysPut.isOn.toggle()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        let flip = menu.addItem(withTitle: "Flip Typing Side", action: #selector(flipSide(_:)), keyEquivalent: "")
+        flip.isEnabled = editor?.caretSide().choice ?? false
+        let stays = menu.addItem(
+            withTitle: CalamusSettings.cursorStaysPut.title, action: #selector(toggleStaysPut(_:)), keyEquivalent: "")
+        stays.state = CalamusSettings.cursorStaysPut.isOn ? .on : .off
+        for item in menu.items { item.target = self }
+        menu.autoenablesItems = false
+        return menu
+    }
+
+    // MARK: Drawing
+
+    /// Where the cursor's flag is drawn, if it shows: where the cursor has
+    /// two sides, or the keyboard runs against the text it's in.
+    private func flag() -> (rect: CGRect, rightToLeft: Bool, held: Bool)? {
+        guard let editor, isFocused else { return nil }
+        let s = editor.selection()
+        guard s.start == s.end else { return nil }
+        let side = editor.caretSide()
+        let typing = keyboardRightToLeft ?? side.rightToLeft
+        let against = typing != side.rightToLeft
+        guard side.choice || against else { return nil }
+        let pointsLeft = side.choice ? side.rightToLeft : typing
+        let caret = cg(editor.caretRect(at: editor.caret()))
+        let rect = CGRect(x: pointsLeft ? caret.midX - 7 : caret.midX, y: caret.minY, width: 7, height: 7)
+        return (rect, pointsLeft, side.held)
+    }
+
+    private func flagRect() -> CGRect? { flag()?.rect }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, let editor else { return }
+        if editor.length() == 0, !placeholder.isEmpty, editor.marked() == nil {
+            let font = NSFont.systemFont(ofSize: Self.size)
+            let y = (Self.lineHeight - font.boundingRectForFont.height) / 2
+            (placeholder as NSString).draw(
+                at: CGPoint(x: 0, y: max(0, y)),
+                withAttributes: [.font: font, .foregroundColor: NSColor(CalamusStyle.placeholder)])
+        }
+        let accent = NSColor.controlAccentColor
+        let selection = editor.selection()
+        // The selection, behind the text.
+        if selection.start != selection.end {
+            let color = isFocused ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor
+            ctx.setFillColor(color.cgColor)
+            for r in editor.selectionRects(range: selection) { ctx.fill(cg(r)) }
+        }
+        // Marked text: tinted, as the system does.
+        if let marked = editor.marked() {
+            ctx.setFillColor(accent.withAlphaComponent(0.15).cgColor)
+            for r in editor.selectionRects(range: marked) { ctx.fill(cg(r)) }
+        }
+        // The stretch that typing is being kept in: a faint box.
+        if isFocused {
+            ctx.setFillColor(accent.withAlphaComponent(0.10).cgColor)
+            ctx.setStrokeColor(accent.withAlphaComponent(0.45).cgColor)
+            ctx.setLineWidth(1)
+            for r in editor.keptInRects() {
+                let path = CGPath(roundedRect: cg(r).insetBy(dx: -1.5, dy: 2), cornerWidth: 3, cornerHeight: 3, transform: nil)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.addPath(path)
+                ctx.strokePath()
+            }
+        }
+        ctx.setFillColor(NSColor(CalamusStyle.text).cgColor)
+        ctx.textMatrix = .identity
+        for line in lines {
+            for f in fonts.indices {
+                var glyphs: [CGGlyph] = []
+                var positions: [CGPoint] = []
+                for i in line.glyphIds.indices where Int(line.glyphFonts[i]) == f {
+                    glyphs.append(line.glyphIds[i])
+                    positions.append(CGPoint(x: line.glyphX[i], y: -line.glyphY[i]))
+                }
+                guard !glyphs.isEmpty else { continue }
+                ctx.saveGState()
+                ctx.translateBy(x: 0, y: line.baseline)
+                ctx.scaleBy(x: 1, y: -1)
+                // A heading's line is set larger than the rest.
+                let font = line.size == Self.size ? fonts[f] : CTFontCreateCopyWithAttributes(fonts[f], line.size, nil, nil)
+                CTFontDrawGlyphs(font, glyphs, positions, glyphs.count, ctx)
+                ctx.restoreGState()
+            }
+        }
+        // The cursor, and its flag.
+        guard isFocused, selection.start == selection.end else { return }
+        ctx.setFillColor(accent.cgColor)
+        if cursorShows {
+            ctx.fill(cg(editor.caretRect(at: editor.caret())))
+        }
+        if let flag = flag() {
+            let r = flag.rect
+            let tip = flag.rightToLeft ? r.minX : r.maxX
+            let base = flag.rightToLeft ? r.maxX : r.minX
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: base, y: r.minY))
+            path.addLine(to: CGPoint(x: tip, y: r.midY))
+            path.addLine(to: CGPoint(x: base, y: r.maxY))
+            path.closeSubpath()
+            ctx.setStrokeColor(accent.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.setLineJoin(.round)
+            if flag.held {
+                ctx.addPath(path)
+                ctx.fillPath()
+            }
+            ctx.addPath(path)
+            ctx.strokePath()
+        }
+    }
+
+    // MARK: NSTextInputClient
+
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
+        change { editor in
+            let range = replacementRange.location == NSNotFound
+                ? (editor.marked() ?? editor.selection()) : edit(replacementRange)
+            editor.replace(range: range, text: text)
+        }
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let text = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
+        change { editor in
+            if replacementRange.location != NSNotFound, editor.marked() == nil {
+                editor.setSelection(range: edit(replacementRange))
+            }
+            editor.setMarkedText(text: text, selected: edit(selectedRange))
+        }
+    }
+
+    func unmarkText() {
+        change { $0.unmarkText() }
+    }
+
+    func selectedRange() -> NSRange {
+        guard let s = editor?.selection() else { return NSRange(location: NSNotFound, length: 0) }
+        return NSRange(location: Int(s.start), length: Int(s.end - s.start))
+    }
+
+    func markedRange() -> NSRange {
+        guard let m = editor?.marked() else { return NSRange(location: NSNotFound, length: 0) }
+        return NSRange(location: Int(m.start), length: Int(m.end - m.start))
+    }
+
+    func hasMarkedText() -> Bool { editor?.marked() != nil }
+
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        guard let editor, range.location != NSNotFound else { return nil }
+        let length = Int(editor.length())
+        let start = min(range.location, length)
+        let end = min(range.location + range.length, length)
+        actualRange?.pointee = NSRange(location: start, length: end - start)
+        return NSAttributedString(string: editor.textIn(range: EditRange(start: UInt32(start), end: UInt32(end))))
+    }
+
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let editor, let window else { return .zero }
+        actualRange?.pointee = range
+        let r = edit(range)
+        let local = editor.selectionRects(range: r).first.map(cg)
+            ?? cg(editor.caretRect(at: EditPlace(offset: r.start, affinity: .downstream)))
+        return window.convertToScreen(convert(local, to: nil))
+    }
+
+    func characterIndex(for point: NSPoint) -> Int {
+        guard let editor, let window else { return NSNotFound }
+        let local = convert(window.convertPoint(fromScreen: point), from: nil)
+        return Int(editor.closestPlace(x: Double(local.x), y: Double(local.y)).offset)
+    }
+}
+
+/// A Calamus text view in SwiftUI. `text` is the block's text both ways;
+/// `editing` says whether it has the keyboard; setting `focus` gives it the
+/// keyboard once.
+/// A Calamus editor as a SwiftUI view.
+public struct CalamusField: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var editing: Bool
+    @Binding var focus: Bool
+    var placeholder = ""
+    /// Where to read the block's kept history, to take the text up from
+    /// (asked once, when the view's made); and somewhere to hand each new
+    /// one.
+    var history: (() -> Data?)?
+    var writer = "calamus"
+    var onHistory: ((Data) -> Void)?
+    /// Where to put the cursor when `focus` gives it the keyboard.
+    var caret: Int?
+    var onReturn: ((_ head: String, _ tail: String) -> Void)?
+    var onJoin: (() -> Bool)?
+    /// A whole document: one text of paragraphs with kinds. `kinds` are
+    /// its paragraphs' when there's no history to say; `handle` is told
+    /// the paragraphs as set and takes the page's requests.
+    var document = false
+    var kinds: [EditKind] = []
+    var handle: DocumentHandle?
+
+    public init(
+        text: Binding<String>, editing: Binding<Bool>, focus: Binding<Bool>, placeholder: String = "",
+        history: (() -> Data?)? = nil, writer: String = "calamus", onHistory: ((Data) -> Void)? = nil,
+        caret: Int? = nil, onReturn: ((_ head: String, _ tail: String) -> Void)? = nil, onJoin: (() -> Bool)? = nil,
+        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil
+    ) {
+        _text = text
+        _editing = editing
+        _focus = focus
+        self.placeholder = placeholder
+        self.history = history
+        self.writer = writer
+        self.onHistory = onHistory
+        self.caret = caret
+        self.onReturn = onReturn
+        self.onJoin = onJoin
+        self.document = document
+        self.kinds = kinds
+        self.handle = handle
+    }
+
+    // The view is handed over as a plain NSView, so CalamusTextView (and the
+    // whole text-input protocol it answers) stays inside the package.
+    public func makeNSView(context: Context) -> NSView {
+        let view = CalamusTextView(text: text, history: history?(), writer: writer, document: document, kinds: kinds)
+        handle?.view = view
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    public func updateNSView(_ view: NSView, context: Context) {
+        guard let view = view as? CalamusTextView else { return }
+        view.placeholder = placeholder
+        view.onTextChange = { text = $0 }
+        view.onHistoryChange = onHistory
+        view.onFocusChange = { editing = $0 }
+        view.onReturn = onReturn
+        view.onBlocksChange = handle.map { handle in { handle.report($0, current: $1) } }
+        view.onJoin = onJoin
+        view.sync(text)
+        if focus {
+            let caret = caret
+            // Not yet in a window on the pass that makes it.
+            DispatchQueue.main.async {
+                view.window?.makeFirstResponder(view)
+                if let caret { view.placeCaret(caret) }
+                focus = false
+            }
+        }
+    }
+
+    public func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        guard let nsView = nsView as? CalamusTextView else { return nil }
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        return CGSize(width: width, height: nsView.height(forWidth: width))
+    }
+}
+#endif
