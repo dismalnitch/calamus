@@ -1,0 +1,15 @@
+[package]
+name = "calamus-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Calamus across a language boundary: the editor for Swift (UniFFI), and later Dart and the web"
+
+[dependencies]
+calamus = { path = ".." }
+thiserror = "2.0.21"
+uniffi = "0.32.2"
+
+[lib]
+crate-type = ["lib", "staticlib"]
+name = "calamus_ffi"

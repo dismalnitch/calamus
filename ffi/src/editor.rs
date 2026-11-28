@@ -1,0 +1,664 @@
+//! Calamus, the editor, across the boundary.
+//!
+//! A [`CalamusEditor`] holds one block's text, selection, marked text and
+//! lines (`calamus::Editor`). The shell adapts its platform's text input to
+//! it and draws the glyphs it hands back; every question the platform asks
+//! (where is the cursor, what's under this touch, which rectangles cover
+//! this selection) is one small call. That's the proof of concept's bridge,
+//! chatty on purpose so there's something to type in: Calamus's plan is a
+//! table of caret stops handed over with each line, looked up in the shell.
+//!
+//! The editor doesn't store anything. The host reads `text()` and saves it
+//! wherever it keeps text (Postillae: `Workspace::set_block_text`).
+//!
+//! Text that runs right to left is set that way, and mixed with text
+//! that doesn't: Calamus keeps each stretch that runs against its
+//! paragraph as an isolate, so typing in one doesn't rearrange it. The
+//! isolates live in the editor's history, which is
+//! kept by the shell beside the block (`history`, `open`): the workspace
+//! holds the text, and the history holds what the text can't say.
+//!
+//! Across the bridge every offset is in UTF-16 code units of the block's
+//! text, and every length is in points.
+
+use std::range::Range;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use calamus::buffer::{Edge, Unit};
+use calamus::editor::{Affinity, Direction, Place};
+use calamus::layout::{Font, PT};
+
+use crate::error::{CalamusError, Result};
+
+/// A font file, loaded once and shared by every editor set in it.
+#[derive(uniffi::Object)]
+pub struct EditorFont {
+    font: Arc<Font>,
+}
+
+#[uniffi::export]
+impl EditorFont {
+    /// Load a font file (TrueType or OpenType) from its bytes. The shell
+    /// draws with the same bytes, so glyph ids mean the same thing on both
+    /// sides.
+    #[uniffi::constructor]
+    pub fn new(data: Vec<u8>) -> Result<Arc<Self>> {
+        let font = Font::from_bytes(data).map_err(|e| CalamusError::Invalid(e.to_string()))?;
+        Ok(Arc::new(EditorFont { font: Arc::new(font) }))
+    }
+}
+
+/// A rectangle in points, down and right from the top-left of the text.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct EditRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A range of a block's text in UTF-16 code units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct EditRange {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Which of an offset's two places, where it has two. After a line broken
+/// with no space (after a hyphen, say), the offset is the end of that line
+/// and the start of the next. Where the text changes direction (Hebrew in
+/// English), it's the end of what runs one way and, somewhere else on the
+/// line, the start of what runs the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EditAffinity {
+    /// With the text before it. After typing, the cursor is here: with
+    /// what was typed.
+    Upstream,
+    /// With the text after it. Where an offset has one place, either
+    /// names it.
+    Downstream,
+}
+
+/// Where the cursor is: an offset in UTF-16 code units, and which of its
+/// places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct EditPlace {
+    pub offset: u32,
+    pub affinity: EditAffinity,
+}
+
+/// The side of its offset the cursor is on, for showing the writer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct EditSide {
+    /// Whether what's typed next will run right to left: the cursor is in
+    /// text that does.
+    pub right_to_left: bool,
+    /// Whether there's another side here: the cursor is at the edge of
+    /// text that runs against what's round it, and could be in it or out.
+    pub choice: bool,
+    /// Whether the writer chose this side (`flip_side`), so that what
+    /// they type stays on it whatever its script.
+    pub held: bool,
+}
+
+/// Something text is made of that the cursor can move by or a tap can
+/// select, as Calamus finds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EditUnit {
+    /// A run of letters, digits and the marks on them (mamre's
+    /// `MamreWord`): punctuation is between words, a pointed Hebrew word
+    /// is one word, and an apostrophe or hyphen inside a word is part of
+    /// it ("she'ol", "dub-sar"), as is the point in a number ("3.14").
+    Word,
+    /// To a `.`, `!` or `?` followed by whitespace, or to an empty line.
+    Sentence,
+    /// A run of lines with something on them.
+    Paragraph,
+}
+
+/// Which side of a unit: where it starts, or just past where it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EditEdge {
+    Start,
+    End,
+}
+
+fn unit(u: EditUnit) -> Unit {
+    match u {
+        EditUnit::Word => Unit::MamreWord,
+        EditUnit::Sentence => Unit::Sentence,
+        EditUnit::Paragraph => Unit::Paragraph,
+    }
+}
+
+fn edge(e: EditEdge) -> Edge {
+    match e {
+        EditEdge::Start => Edge::Start,
+        EditEdge::End => Edge::End,
+    }
+}
+
+/// One line to draw: glyph `i` is `glyph_ids[i]` from font
+/// `glyph_fonts[i]` (0 the editor's font, 1 its first fallback, ...), its
+/// origin at (`glyph_x[i]`, `baseline + glyph_y[i]`), in points from the
+/// top-left of the text.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct EditLine {
+    pub top: f64,
+    pub height: f64,
+    pub baseline: f64,
+    pub glyph_ids: Vec<u16>,
+    pub glyph_x: Vec<f64>,
+    pub glyph_y: Vec<f64>,
+    pub glyph_fonts: Vec<u32>,
+    /// The size the line's text is set at, in points: a heading's is
+    /// larger than the editor's.
+    pub size: f64,
+}
+
+/// What a paragraph of a document is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum EditKind {
+    Text,
+    /// 1 a heading, 2 a subheading, and so on.
+    Heading { level: u8 },
+    Quote,
+    Code,
+    Equation,
+    /// One a newer version made, kept as it is.
+    Other { mark: u8 },
+}
+
+impl From<calamus::editor::Kind> for EditKind {
+    fn from(k: calamus::editor::Kind) -> Self {
+        use calamus::editor::Kind;
+        match k {
+            Kind::Text => EditKind::Text,
+            Kind::Heading(level) => EditKind::Heading { level },
+            Kind::Quote => EditKind::Quote,
+            Kind::Code => EditKind::Code,
+            Kind::Equation => EditKind::Equation,
+            Kind::Other(mark) => EditKind::Other { mark },
+        }
+    }
+}
+
+impl From<EditKind> for calamus::editor::Kind {
+    fn from(k: EditKind) -> Self {
+        use calamus::editor::Kind;
+        match k {
+            EditKind::Text => Kind::Text,
+            EditKind::Heading { level } => Kind::Heading(level),
+            EditKind::Quote => Kind::Quote,
+            EditKind::Code => Kind::Code,
+            EditKind::Equation => Kind::Equation,
+            EditKind::Other { mark } => Kind::Other(mark),
+        }
+    }
+}
+
+/// A paragraph of a document as set: what it is and where on the page.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct EditBlock {
+    /// Its text, in UTF-16: after the break that starts it, up to the next.
+    pub range: EditRange,
+    pub kind: EditKind,
+    /// Down from the top of the text, in points.
+    pub top: f64,
+    pub height: f64,
+}
+
+/// An editor for one block of text.
+#[derive(uniffi::Object)]
+pub struct CalamusEditor {
+    state: Mutex<calamus::Editor>,
+}
+
+fn pt(sp: i64) -> f64 {
+    sp as f64 / PT as f64
+}
+
+fn sp(points: f64) -> i64 {
+    (points * PT as f64).round() as i64
+}
+
+fn rect(r: calamus::editor::Rect) -> EditRect {
+    EditRect { x: pt(r.x), y: pt(r.y), width: pt(r.width), height: pt(r.height) }
+}
+
+/// A UTF-16 range as bytes of the editor's text.
+fn bytes(e: &calamus::Editor, range: EditRange) -> Range<usize> {
+    let (a, b) = (e.from_utf16(range.start as usize), e.from_utf16(range.end as usize));
+    Range { start: a.min(b), end: a.max(b) }
+}
+
+/// A place from across the bridge as one in the editor's text.
+fn place(e: &calamus::Editor, at: EditPlace) -> Place {
+    Place {
+        offset: e.from_utf16(at.offset as usize),
+        affinity: match at.affinity {
+            EditAffinity::Upstream => Affinity::Upstream,
+            EditAffinity::Downstream => Affinity::Downstream,
+        },
+    }
+}
+
+/// A place in the editor's text, to hand across.
+fn edit_place(e: &calamus::Editor, at: Place) -> EditPlace {
+    EditPlace {
+        offset: e.to_utf16(at.offset) as u32,
+        affinity: match at.affinity {
+            Affinity::Upstream => EditAffinity::Upstream,
+            Affinity::Downstream => EditAffinity::Downstream,
+        },
+    }
+}
+
+/// A byte range of the editor's text in UTF-16.
+fn units(e: &calamus::Editor, range: Range<usize>) -> EditRange {
+    EditRange { start: e.to_utf16(range.start) as u32, end: e.to_utf16(range.end) as u32 }
+}
+
+/// The byte offset of UTF-16 offset `units` in `text` (clamped, and moved
+/// back off the middle of a surrogate pair).
+fn byte_in(text: &str, units: u32) -> usize {
+    let mut seen = 0u32;
+    for (i, c) in text.char_indices() {
+        seen += c.len_utf16() as u32;
+        if seen > units {
+            return i;
+        }
+    }
+    text.len()
+}
+
+impl CalamusEditor {
+    fn editor(&self) -> MutexGuard<'_, calamus::Editor> {
+        // A panic while the lock was held leaves the editor as it was;
+        // carrying on beats poisoning every later call.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl CalamusEditor {
+    /// An editor for `text`, set in `font` (and `fallback` for what it
+    /// lacks) at `size` and `line_height` points, `width` points wide.
+    #[uniffi::constructor]
+    pub fn new(
+        text: String,
+        font: Arc<EditorFont>,
+        fallback: Vec<Arc<EditorFont>>,
+        size: f64,
+        line_height: f64,
+        width: f64,
+    ) -> Arc<Self> {
+        let fallback = fallback.iter().map(|f| f.font.clone()).collect();
+        let editor = calamus::Editor::new(&text, font.font.clone(), fallback, sp(size), sp(line_height), sp(width));
+        Arc::new(CalamusEditor { state: Mutex::new(editor) })
+    }
+
+    /// An editor for a block whose history was kept (`history`): the
+    /// text as it was left, with what the characters alone can't say,
+    /// such as English kept in a Hebrew phrase. `writer` names this
+    /// device's person, as no other device editing the block does.
+    ///
+    /// `text` is the block's text as the workspace has it, which is what
+    /// counts: if the history says otherwise (the block was edited where
+    /// this history never went), the history is brought to the text, and
+    /// what's the same keeps what it had. With no history, or bytes that
+    /// aren't one, this is `new`.
+    #[uniffi::constructor]
+    #[allow(clippy::too_many_arguments)]
+    pub fn open(
+        history: Vec<u8>,
+        writer: String,
+        text: String,
+        font: Arc<EditorFont>,
+        fallback: Vec<Arc<EditorFont>>,
+        size: f64,
+        line_height: f64,
+        width: f64,
+    ) -> Arc<Self> {
+        let fallback = fallback.iter().map(|f| f.font.clone()).collect();
+        let editor = calamus::Editor::open(
+            &history,
+            &writer,
+            &text,
+            font.font.clone(),
+            fallback,
+            sp(size),
+            sp(line_height),
+            sp(width),
+        );
+        Arc::new(CalamusEditor { state: Mutex::new(editor) })
+    }
+
+    /// The editor's history, to keep beside the block's text: every edit
+    /// made here, and the stretches set in a direction of their own.
+    /// `open` takes it back.
+    pub fn history(&self) -> Vec<u8> {
+        self.editor().history()
+    }
+
+    // Documents
+
+    /// Makes the text a document: one text whose paragraphs are headings,
+    /// quotations, code or plain. It then opens with a line break that
+    /// isn't shown and can't be reached (offsets count it: the first
+    /// place is 1). Return, Backspace and Markdown shorthand ("# ", "> ")
+    /// change what a paragraph is.
+    pub fn set_document(&self, on: bool) {
+        self.editor().set_document(on);
+    }
+
+    /// What the paragraph the cursor's in is.
+    pub fn kind(&self) -> EditKind {
+        self.editor().kind().into()
+    }
+
+    /// Makes every paragraph the selection touches a `kind`.
+    pub fn set_kind(&self, kind: EditKind) {
+        self.editor().set_kind(kind.into());
+    }
+
+    /// Makes the paragraph a cursor at `offset` would be in a `kind`.
+    pub fn set_kind_at(&self, offset: u32, kind: EditKind) {
+        let mut e = self.editor();
+        let at = e.from_utf16(offset as usize);
+        e.set_kind_at(at, kind.into());
+    }
+
+    /// The document's paragraphs as set, in order.
+    pub fn blocks(&self) -> Vec<EditBlock> {
+        let e = self.editor();
+        e.blocks()
+            .into_iter()
+            .map(|b| EditBlock {
+                range: units(&e, b.range),
+                kind: b.kind.into(),
+                top: pt(b.top),
+                height: pt(b.height),
+            })
+            .collect()
+    }
+
+    /// Moves the paragraphs in `range` (from the break that starts the
+    /// first, so `range.start - 1`, to the end of the last) to before the
+    /// paragraph that starts at `before`, or to the end with `None`.
+    /// The cursor goes with them.
+    pub fn move_blocks(&self, range: EditRange, before: Option<u32>) {
+        let mut e = self.editor();
+        let r = bytes(&e, range);
+        let from = Range { start: r.start.saturating_sub(1), end: r.end };
+        let to = match before {
+            Some(at) => e.from_utf16(at as usize).saturating_sub(1),
+            None => e.len(),
+        };
+        let _ = e.move_text(from, to);
+    }
+
+    // The text
+
+    pub fn text(&self) -> String {
+        self.editor().text().to_string()
+    }
+
+    /// The text in `range`.
+    pub fn text_in(&self, range: EditRange) -> String {
+        let e = self.editor();
+        e.text_in(bytes(&e, range)).to_string()
+    }
+
+    /// The text's length in UTF-16 code units.
+    pub fn length(&self) -> u32 {
+        self.editor().len_utf16() as u32
+    }
+
+    /// Replace everything, as when the block changed somewhere else. The
+    /// cursor stays where it was if it can.
+    pub fn set_text(&self, text: String) {
+        self.editor().set_text(&text);
+    }
+
+    /// Replace `range` with `text`; the cursor goes after it, and any
+    /// marked text is forgotten.
+    pub fn replace(&self, range: EditRange, text: String) {
+        let mut e = self.editor();
+        let range = bytes(&e, range);
+        e.replace(range, &text);
+    }
+
+    /// Delete the grapheme cluster before the cursor, or the selection.
+    pub fn delete_backward(&self) {
+        self.editor().delete_backward();
+    }
+
+    // Selection and marked text
+
+    pub fn selection(&self) -> EditRange {
+        let e = self.editor();
+        units(&e, e.selection())
+    }
+
+    /// Where the cursor is: the selection's end, and while nothing is
+    /// selected, which of that offset's places.
+    pub fn caret(&self) -> EditPlace {
+        let e = self.editor();
+        edit_place(&e, e.caret())
+    }
+
+    /// Put the cursor at `at`, selecting nothing.
+    pub fn set_caret(&self, at: EditPlace) {
+        let mut e = self.editor();
+        let at = place(&e, at);
+        e.set_caret(at);
+    }
+
+    /// The cursor's side: which way typing will run, and whether the
+    /// writer has a choice here.
+    pub fn caret_side(&self) -> EditSide {
+        let side = self.editor().caret_side();
+        EditSide {
+            right_to_left: side.direction == Direction::RightToLeft,
+            choice: side.choice,
+            held: side.held,
+        }
+    }
+
+    /// Puts the cursor on the other side of where it is, without moving
+    /// it on the page, and holds it there: what's typed stays on that
+    /// side until the cursor's moved. At the right of Hebrew that ends an
+    /// English line, that's between "before the Hebrew's first letter"
+    /// and "after everything". `false` where there's one side.
+    pub fn flip_side(&self) -> bool {
+        self.editor().flip_side()
+    }
+
+    /// The cursor's just been put somewhere by a touch, and the keyboard
+    /// types text that runs this way: where two places share the spot
+    /// (the right of Hebrew that ends an English line is both "before the
+    /// Hebrew" and "after it"), it takes the one that runs the keyboard's
+    /// way. It doesn't move on the page. Says whether it changed.
+    pub fn settle(&self, right_to_left: bool) -> bool {
+        let direction = if right_to_left { Direction::RightToLeft } else { Direction::LeftToRight };
+        self.editor().settle(direction)
+    }
+
+    /// The keyboard now types text that runs this way: the cursor goes
+    /// to the side that runs with it, if it has one and isn't held. Says
+    /// whether it moved.
+    pub fn face(&self, right_to_left: bool) -> bool {
+        let direction = if right_to_left { Direction::RightToLeft } else { Direction::LeftToRight };
+        self.editor().face(direction)
+    }
+
+    /// The rectangles of the stretch that typing is being kept in, to
+    /// show the writer: the one the cursor's in, while they hold its side
+    /// or the cursor stays put. English typed into Hebrew this way is in
+    /// the Hebrew. Empty when typing goes where its script takes it.
+    pub fn kept_in_rects(&self) -> Vec<EditRect> {
+        let e = self.editor();
+        let Some(isolate) = e.kept_in() else {
+            return Vec::new();
+        };
+        let range = Range { start: isolate.range.start, end: isolate.range.end };
+        e.selection_rects(range).into_iter().map(rect).collect()
+    }
+
+    /// Whether the cursor stays where the writer put it at the edge of
+    /// text that runs against what's round it. Off (as an editor starts),
+    /// it's as other editors are: English typed at the end of a Hebrew
+    /// phrase leaves the phrase, and a change of keyboard turns the
+    /// cursor. On, everything typed goes to the cursor's side, and only
+    /// the writer takes it to the other (`flip_side`, an arrow, a touch).
+    pub fn set_stays_put(&self, on: bool) {
+        self.editor().set_stays_put(on);
+    }
+
+    pub fn stays_put(&self) -> bool {
+        self.editor().stays_put()
+    }
+
+    /// Select `range`, widened to whole grapheme clusters. The cursor is
+    /// downstream; `set_caret` says otherwise.
+    pub fn set_selection(&self, range: EditRange) {
+        let mut e = self.editor();
+        let range = bytes(&e, range);
+        e.set_selection(range);
+    }
+
+    pub fn marked(&self) -> Option<EditRange> {
+        let e = self.editor();
+        e.marked().map(|m| units(&e, m))
+    }
+
+    /// What an input method that composes is in the middle of: `text`
+    /// replaces the marked text (or the selection, if none), is marked, and
+    /// `selected` (within `text`) is selected.
+    pub fn set_marked_text(&self, text: String, selected: EditRange) {
+        let selected = Range { start: byte_in(&text, selected.start), end: byte_in(&text, selected.end) };
+        self.editor().set_marked_text(&text, selected);
+    }
+
+    /// Keep the marked text as it is, unmarked.
+    pub fn unmark_text(&self) {
+        self.editor().unmark_text();
+    }
+
+    // Moving
+
+    /// The grapheme boundary `count` clusters away from `offset` (negative
+    /// is back), clamped to the text.
+    pub fn offset_by_clusters(&self, offset: u32, count: i32) -> u32 {
+        let e = self.editor();
+        e.to_utf16(e.offset_by_clusters(e.from_utf16(offset as usize), count as isize)) as u32
+    }
+
+    /// The `edge` of a `unit` `count` away from `offset` (negative is
+    /// back), stopping at the text's ends: the end of the word ahead is
+    /// `(Word, End, 1)`, the start of the word behind `(Word, Start, -1)`.
+    pub fn offset_by_units(&self, offset: u32, unit: EditUnit, edge: EditEdge, count: i32) -> u32 {
+        let e = self.editor();
+        let at = e.offset_by_units(e.from_utf16(offset as usize), self::unit(unit), self::edge(edge), count as isize);
+        e.to_utf16(at) as u32
+    }
+
+    /// The `unit` holding `offset`: the word under a double tap, say.
+    /// `None` between units (on a space between words) and at the end.
+    ///
+    /// A word stops where the text changes direction: English and Hebrew
+    /// typed with no space between are one word to Unicode, and two
+    /// here. The platform moves a touch to a word's nearer end, and the
+    /// place between the two has to be one a touch can reach.
+    pub fn unit_range_at(&self, offset: u32, unit: EditUnit) -> Option<EditRange> {
+        let e = self.editor();
+        let at = e.from_utf16(offset as usize);
+        let mut range = e.unit_range_at(at, self::unit(unit))?;
+        if unit == EditUnit::Word {
+            for isolate in e.isolates() {
+                for edge in [isolate.range.start, isolate.range.end] {
+                    if range.start < edge && edge <= at {
+                        range.start = edge;
+                    }
+                    if at < edge && edge < range.end {
+                        range.end = edge;
+                    }
+                }
+            }
+        }
+        Some(units(&e, range))
+    }
+
+    /// The place `lines` lines up (negative) or down from `at`, nearest
+    /// `goal_x` (or the cursor's own x). `None` past the first or last line.
+    pub fn place_by_lines(&self, at: EditPlace, lines: i32, goal_x: Option<f64>) -> Option<EditPlace> {
+        let e = self.editor();
+        e.place_by_lines(place(&e, at), lines as isize, goal_x.map(sp)).map(|p| edit_place(&e, p))
+    }
+
+    /// The place beside `at` on the page, to its right or its left: what
+    /// an arrow key moves to, whichever way the text there runs. Off a
+    /// line's end it's the next line or the one before, as the paragraph
+    /// reads. `None` past the text's ends.
+    ///
+    /// Where the text changes direction, a step can keep the cursor
+    /// where it is on the page and change which text it's with.
+    pub fn place_beside(&self, at: EditPlace, right: bool) -> Option<EditPlace> {
+        let e = self.editor();
+        e.place_beside(place(&e, at), right).map(|p| edit_place(&e, p))
+    }
+
+    // Geometry
+
+    /// The cursor at `at`: a thin rectangle the line's height.
+    pub fn caret_rect(&self, at: EditPlace) -> EditRect {
+        let e = self.editor();
+        let r = rect(e.caret_rect(place(&e, at)));
+        EditRect { x: r.x - 1.0, width: 2.0, ..r }
+    }
+
+    /// The place under (`x`, `y`): the caret stop nearest it on the line at
+    /// that height. Past the end of a line broken with no space, that's the
+    /// upstream place of the offset the next line starts with.
+    pub fn closest_place(&self, x: f64, y: f64) -> EditPlace {
+        let e = self.editor();
+        edit_place(&e, e.closest_place(sp(x), sp(y)))
+    }
+
+    /// The rectangles covering `range`, one per line it touches. A range
+    /// that ends where a line does stays on that line.
+    pub fn selection_rects(&self, range: EditRange) -> Vec<EditRect> {
+        let e = self.editor();
+        e.selection_rects(bytes(&e, range)).into_iter().map(rect).collect()
+    }
+
+    // Drawing and layout
+
+    pub fn lines(&self) -> Vec<EditLine> {
+        self.editor()
+            .lines()
+            .iter()
+            .map(|l| EditLine {
+                top: pt(l.top),
+                height: pt(l.height),
+                baseline: pt(l.baseline),
+                glyph_ids: l.glyphs.iter().map(|g| g.id).collect(),
+                glyph_x: l.glyphs.iter().map(|g| pt(g.x)).collect(),
+                glyph_y: l.glyphs.iter().map(|g| pt(g.y)).collect(),
+                glyph_fonts: l.glyphs.iter().map(|g| g.font as u32).collect(),
+                size: pt(l.size),
+            })
+            .collect()
+    }
+
+    /// The lines' heights added up, in points.
+    pub fn height(&self) -> f64 {
+        pt(self.editor().height())
+    }
+
+    /// Set the text again `width` points wide.
+    pub fn set_width(&self, width: f64) {
+        self.editor().set_width(sp(width));
+    }
+}
