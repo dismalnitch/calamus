@@ -903,7 +903,8 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     
     /**
      * Every stroke whose text is there, where it is now, oldest first (so
-     * draw them in order and the newest is on top).
+     * draw them in order and the newest is on top). An underline whose
+     * words wrap comes as a piece per line, each with the stroke's id.
      */
     func strokes()  -> [InkStroke]
     
@@ -1557,7 +1558,8 @@ open func staysPut() -> Bool  {
     
     /**
      * Every stroke whose text is there, where it is now, oldest first (so
-     * draw them in order and the newest is on top).
+     * draw them in order and the newest is on top). An underline whose
+     * words wrap comes as a piece per line, each with the stroke's id.
      */
 open func strokes() -> [InkStroke]  {
     return try!  FfiConverterSequenceTypeInkStroke.lift(try! rustCall() {
@@ -3467,7 +3469,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_stays_put() != 10161) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_calamus_ffi_checksum_method_calamuseditor_strokes() != 49074) {
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_strokes() != 43548) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_text() != 62909) {

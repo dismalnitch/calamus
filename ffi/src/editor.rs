@@ -741,7 +741,8 @@ impl CalamusEditor {
     }
 
     /// Every stroke whose text is there, where it is now, oldest first (so
-    /// draw them in order and the newest is on top).
+    /// draw them in order and the newest is on top). An underline whose
+    /// words wrap comes as a piece per line, each with the stroke's id.
     pub fn strokes(&self) -> Vec<InkStroke> {
         self.editor()
             .strokes()

@@ -289,6 +289,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     private var drawingSince: TimeInterval = 0
     /// The stroke being drawn, shown as it's drawn.
     private let liveInk = CAShapeLayer()
+    /// The strokes, drawn over the text and into the margin beside it.
+    private let inkLayer = CalamusInk.Layer()
     private lazy var inkGesture = CalamusInkGesture(target: self, action: #selector(inked(_:)))
 
     /// Pencil draws; a finger selects, scrolls and places the cursor. With
@@ -506,6 +508,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         liveInk.fillColor = nil
         liveInk.lineCap = .round
         liveInk.lineJoin = .round
+        layer.addSublayer(inkLayer.layer)
         layer.addSublayer(liveInk)
         // The Pencil draws here, so it doesn't also write (Scribble).
         addInteraction(UIScribbleInteraction(delegate: CalamusNoScribble.shared))
@@ -589,7 +592,14 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         editor?.setWidth(width: Double(bounds.width))
+        inkLayer.fit(bounds, scale: traitCollection.displayScale)
         reload()
+    }
+
+    /// Ink can start in the margin beside the text (a bar beside some
+    /// lines), so the view takes touches a little past its sides.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -CalamusStyle.inkMargin, dy: 0).contains(point)
     }
 
     // MARK: Focus
@@ -731,6 +741,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         let before = lines.last.map { $0.top + $0.height }
         lines = editor?.lines() ?? []
         strokes = editor?.strokes() ?? []
+        inkLayer.strokes = strokes
         if before != lines.last.map({ $0.top + $0.height }) { invalidateIntrinsicContentSize() }
         showSide()
         setNeedsDisplay()
@@ -838,8 +849,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 ctx.restoreGState()
             }
         }
-        // Ink on the text, over it.
-        CalamusInk.draw(strokes, in: ctx)
+        // Ink is on its own layer, over this one (`inkLayer`).
     }
 
     // MARK: UIKeyInput

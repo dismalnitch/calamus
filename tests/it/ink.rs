@@ -359,3 +359,34 @@ fn an_underline_drawn_low_still_underlines_the_line_above() {
     e.replace(r(at, at + 7), "");
     assert!(e.strokes().is_empty(), "bound to \"lexical\", not a word below");
 }
+
+#[test]
+fn an_underline_whose_words_wrap_is_cut_into_a_piece_for_each_line() {
+    let mut e = editor("some text here then lexical lists end", 1000);
+    let (a, b) = (word_box(&e, "lexical"), word_box(&e, "lists"));
+    let l = e.lines()[0].clone();
+    e.add_stroke(line(a.x as f64, (b.x + b.width) as f64, (l.baseline + 2 * PT) as f64)).unwrap();
+    assert_eq!(e.strokes().len(), 1);
+    // Narrow enough that "lexical" ends one line and "lists" starts the next.
+    let at = e.text().find("lists").unwrap();
+    let mut width = 1000;
+    while e.lines().iter().all(|l| l.start != at) && width > 40 {
+        width -= 5;
+        e.set_width(width * PT);
+    }
+    assert!(e.lines().iter().any(|l| l.start == at), "\"lists\" starts a line");
+    let pieces = e.strokes();
+    assert_eq!(pieces.len(), 2, "one piece per line");
+    assert!(pieces.iter().all(|p| p.id == pieces[0].id));
+    let (lex, lis) = (word_box(&e, "lexical"), word_box(&e, "lists"));
+    let under = |p: &calamus::ink::DrawnStroke, w: Rect| {
+        let mid = p.stroke.points.iter().map(|q| q.x).sum::<f64>() / p.stroke.points.len() as f64;
+        let y = p.stroke.points[0].y;
+        mid >= w.x as f64 - 2.0 * PT as f64 && mid <= (w.x + w.width) as f64 + 2.0 * PT as f64 && y >= w.y as f64 && y <= (w.y + w.height) as f64 + 4.0 * PT as f64
+    };
+    assert!(pieces.iter().any(|p| under(p, lex)), "a piece under \"lexical\"");
+    assert!(pieces.iter().any(|p| under(p, lis)), "a piece under \"lists\"");
+    // Back on one line, one stroke again.
+    e.set_width(1000 * PT);
+    assert_eq!(e.strokes().len(), 1);
+}

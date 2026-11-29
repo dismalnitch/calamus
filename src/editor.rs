@@ -234,30 +234,38 @@ impl Editor {
     /// Every stroke whose text is there, where that text is now, oldest
     /// first. A stroke on words keeps to them (stretched across, if they've
     /// grown or shrunk on one line); a bar beside lines stretches with them.
+    /// An underline or strike whose words now wrap onto more than one line
+    /// is cut into a piece for each line, all with the stroke's id.
     pub fn strokes(&self) -> Vec<DrawnStroke> {
-        self.marks
-            .iter()
-            .filter_map(|m| {
-                let (start, end) = self.mark_range(m)?;
-                let now = self.reference(m.binding, start, end)?;
-                let was = m.reference;
-                let sx = if m.binding == Binding::Words && was[2] > 0.0 && now[2] > 0.0 && self.one_line(start, end) {
-                    now[2] / was[2]
-                } else {
-                    1.0
-                };
-                let sy = if m.binding == Binding::Lines && was[3] > 0.0 && now[3] > 0.0 { now[3] / was[3] } else { 1.0 };
-                let points =
-                    m.stroke.points.iter().map(|p| ink::InkPoint { x: now[0] + p.x * sx, y: now[1] + p.y * sy, ..*p }).collect();
-                Some(DrawnStroke {
-                    id: m.id,
-                    stroke: Stroke { points, ..m.stroke.clone() },
-                    binding: m.binding,
-                    shape: m.shape,
-                    confidence: m.confidence,
-                })
-            })
-            .collect()
+        let mut out = Vec::new();
+        for m in &self.marks {
+            let Some((start, end)) = self.mark_range(m) else { continue };
+            let Some(now) = self.reference(m.binding, start, end) else { continue };
+            let was = m.reference;
+            let drawn = |points: Vec<ink::InkPoint>| DrawnStroke {
+                id: m.id,
+                stroke: Stroke { points, ..m.stroke.clone() },
+                binding: m.binding,
+                shape: m.shape,
+                confidence: m.confidence,
+            };
+            if m.binding == Binding::Words && matches!(m.shape, Shape::Underline | Shape::Strike) {
+                let rects = self.selection_rects(Range { start, end });
+                if rects.len() > 1 && was[2] > 0.0 {
+                    let pieces: Vec<[f64; 3]> = rects.iter().map(|r| [r.x as f64, r.y as f64, r.width as f64]).collect();
+                    out.extend(split_along(&m.stroke.points, was[2], &pieces).into_iter().map(drawn));
+                    continue;
+                }
+            }
+            let sx = if m.binding == Binding::Words && was[2] > 0.0 && now[2] > 0.0 && self.one_line(start, end) {
+                now[2] / was[2]
+            } else {
+                1.0
+            };
+            let sy = if m.binding == Binding::Lines && was[3] > 0.0 && now[3] > 0.0 { now[3] / was[3] } else { 1.0 };
+            out.push(drawn(m.stroke.points.iter().map(|p| ink::InkPoint { x: now[0] + p.x * sx, y: now[1] + p.y * sy, ..*p }).collect()));
+        }
+        out
     }
 
     /// Takes a stroke off the text. `false` if there's none with `id`.
@@ -2000,4 +2008,50 @@ mod tests {
         stops.dedup();
         assert_eq!(stops, e.boundaries);
     }
+}
+
+/// A stroke along words that were `width` wide on one line, laid along the
+/// pieces they're set in now (each a line's part: x, y, width), in order:
+/// the stroke's run from 0 to `width` stretched over the pieces' widths
+/// end to end, and cut where one piece ends and the next begins. Points
+/// before the start or past the end stay with the first or last piece.
+fn split_along(points: &[ink::InkPoint], width: f64, pieces: &[[f64; 3]]) -> Vec<Vec<ink::InkPoint>> {
+    let total: f64 = pieces.iter().map(|p| p[2]).sum();
+    let k = total / width;
+    let mut out = Vec::new();
+    let mut from = 0.0;
+    for (i, piece) in pieces.iter().enumerate() {
+        let to = from + piece[2];
+        let (first, last) = (i == 0, i + 1 == pieces.len());
+        let place = |u: f64, p: &ink::InkPoint| ink::InkPoint { x: piece[0] + (u - from), y: piece[1] + p.y, ..*p };
+        let mut line = Vec::new();
+        for w in points.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            let (ua, ub) = (a.x * k, b.x * k);
+            let inside = |u: f64| (first || u >= from) && (last || u <= to);
+            if line.is_empty() && inside(ua) {
+                line.push(place(ua, a));
+            }
+            // Where the stroke crosses into or out of this piece.
+            for edge in [from, to] {
+                let crosses = (ua < edge) != (ub < edge) && ((edge == from && !first) || (edge == to && !last));
+                if crosses {
+                    let t = (edge - ua) / (ub - ua);
+                    let y = a.y + (b.y - a.y) * t;
+                    line.push(place(edge, &ink::InkPoint { y, ..*a }));
+                }
+            }
+            if inside(ub) {
+                line.push(place(ub, b));
+            }
+        }
+        if points.len() == 1 && (first || last) {
+            line.push(place(points[0].x * k, &points[0]));
+        }
+        if !line.is_empty() {
+            out.push(line);
+        }
+        from = to;
+    }
+    out
 }
