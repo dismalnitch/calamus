@@ -24,6 +24,21 @@ reasonably be read another way (ß or β, rn or m, l or 1, v or ν), add it to t
 `ambiguous`: `written` is the text exactly as it appears in `text`, and `alternatives` are the \
 other readings, most likely first. Leave `ambiguous` empty when the reading is clear.";
 
+pub const PAGE_PROMPT: &str = "This is a page of someone's notes: printed or typed text, \
+possibly with highlighter marks, and handwritten annotations. Transcribe it as Markdown. \
+Printed text goes in reading order (finish a column before starting the next), as paragraphs. \
+Wrap highlighted passages in ==double equals==. Put each handwritten note in a blockquote \
+starting with ✍, right after the printed passage it sits next to or points at. Write symbols \
+as Unicode (α, Δ, ², ₂, →). For a figure or table, write one line in square brackets saying \
+what it shows instead of transcribing it. Output only the transcription.";
+
+/// Only the writer's own handwriting on a page, with where it sits.
+pub const NOTES_PROMPT: &str = "This is a page of someone's notes over printed material. \
+Transcribe only the handwritten annotations, not the printed text. For each, one Markdown list \
+item: the transcription, then in parentheses where it is on the page (for example \"right margin, \
+next to the abstract\") and whether it is an arrow, circle or underline pointing at something. \
+Write symbols as Unicode (α, Δ, ², ₂, →). Output only the list.";
+
 /// What we ask the model to fill in, enforced by structured outputs.
 fn schema() -> Value {
     json!({
@@ -107,13 +122,19 @@ impl Claude {
                 hints.languages.join(", ")
             ));
         }
+        self.message(png, &prompt, Some(schema()))
+    }
+
+    /// A one-image, one-prompt request, with an output schema or without.
+    fn message(&self, png: &[u8], prompt: &str, schema: Option<Value>) -> Value {
+        let mut output_config = json!({ "effort": self.effort });
+        if let Some(schema) = schema {
+            output_config["format"] = json!({ "type": "json_schema", "schema": schema });
+        }
         let mut body = json!({
             "model": self.model,
             "max_tokens": 16000,
-            "output_config": {
-                "effort": self.effort,
-                "format": { "type": "json_schema", "schema": schema() },
-            },
+            "output_config": output_config,
             "messages": [{
                 "role": "user",
                 "content": [
@@ -133,20 +154,9 @@ impl Claude {
         }
         body
     }
-}
 
-impl ImageRecognizer for Claude {
-    fn recognize_image(&self, image: &GrayImage, hints: &Hints) -> Result<Vec<TextLine>, Error> {
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png)
-            .write_image(
-                image.as_raw(),
-                image.width(),
-                image.height(),
-                image::ExtendedColorType::L8,
-            )
-            .map_err(Error::backend)?;
-        let body = self.body(&png, hints);
+    /// Sends a request body; the response, after counting its tokens.
+    fn send(&self, body: &Value) -> Result<Value, Error> {
         let mut request = ureq::post(&self.endpoint)
             .header("content-type", "application/json")
             .header("x-api-key", &self.api_key)
@@ -179,6 +189,39 @@ impl ImageRecognizer for Claude {
                 response["stop_details"]
             )));
         }
+        Ok(response)
+    }
+
+    /// A whole page of notes, in color, as Markdown: printed text in reading
+    /// order with highlights marked, and handwriting set apart.
+    ///
+    /// An experiment: plain text out, nothing parsed yet, to see what a
+    /// page-level reading gets right before building structure on it.
+    pub fn read_page(&self, png: &[u8], prompt: &str) -> Result<String, Error> {
+        let response = self.send(&self.message(png, prompt, None))?;
+        Ok(response["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+}
+
+impl ImageRecognizer for Claude {
+    fn recognize_image(&self, image: &GrayImage, hints: &Hints) -> Result<Vec<TextLine>, Error> {
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                image::ExtendedColorType::L8,
+            )
+            .map_err(Error::backend)?;
+        let response = self.send(&self.body(&png, hints))?;
         parse_lines(&response, hints.max_candidates)
     }
 }

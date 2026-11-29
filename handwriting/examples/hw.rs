@@ -51,12 +51,33 @@ fn run() -> Result<()> {
             hints.languages.push(args.remove(i));
         }
     }
-    let usage = "usage: hw image|ink|scribble|synth|render|backends …";
+    let usage = "usage: hw image|page|ink|scribble|synth|render|backends …";
     let (command, rest) = args.split_first().ok_or(usage)?;
     match command.as_str() {
         "backends" => {
             println!("ink:   {}", ink_backends().join(" "));
             println!("image: {}", image_backends().join(" "));
+        }
+        #[cfg(feature = "claude")]
+        "page" => {
+            // A whole page in color, read by Claude as Markdown.
+            let (path, tiers) = rest
+                .split_first()
+                .ok_or("hw page <png> [--notes] [haiku|sonnet|opus…]")?;
+            let png = std::fs::read(path)?;
+            let notes_only = tiers.iter().any(|t| t == "--notes");
+            let tiers: Vec<String> = tiers.iter().filter(|t| *t != "--notes").cloned().collect();
+            let tiers = or_all(&tiers, vec!["sonnet".into()]);
+            use calamus_handwriting::backends::claude::{NOTES_PROMPT, PAGE_PROMPT};
+            let prompt = if notes_only { NOTES_PROMPT } else { PAGE_PROMPT };
+            for tier in tiers {
+                report(&format!("claude-{tier}"), || {
+                    let claude = calamus_handwriting::backends::claude::Claude::from_env(
+                        format!("claude-{tier}-5-5"),
+                    )?;
+                    Ok(claude.read_page(&png, prompt)?)
+                });
+            }
         }
         "image" => {
             let (path, names) = rest.split_first().ok_or("hw image <picture> [backend…]")?;
