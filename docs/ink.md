@@ -5,10 +5,11 @@ Written 29 November 2026. A design. **Built so far** (stages 1 and 2, interim st
 - Strokes bind to the most specific thing that explains them (`ink::read`): a loop round words to those words, a flat line under words as an underline and through their letters as a strike, a tall bar beside lines to those lines, and anything else to its paragraph. Each keeps its shape and a confidence; under 0.4, it falls back to the paragraph. Lines are chosen by where their letters sit, not their boxes, so a low underline still belongs to the line above.
 - Bindings are held by two mamre-text anchors and redrawn relative to their text's box now: a circle stays on its word through edits and reflow, a bar stretches with its lines, and a mark hides while its text is deleted.
 - Strokes are steadied as they're drawn (`ink::stabilise`, `CalamusStyle.inkStability`, 4pt by default).
+- An underline or strike whose words wrap onto more than one line is drawn in a piece under each line's part.
 - They save with the host (`ink()` / `set_ink()`, format 2; stage 1's format still opens), kept beside the history until mamre#6 puts them in the log.
-- On iPad the Pencil draws (`CalamusSettings.drawWithFinger` lets a finger draw too); the Mac shows ink but can't draw yet. A bar has to start over the text for now: the view doesn't take touches in the margin.
+- On iPad the Pencil draws (`CalamusSettings.drawWithFinger` lets a finger draw too); the Mac shows ink but can't draw yet. Ink can start up to `CalamusStyle.inkMargin` (24pt) past either side of the text, so a bar can sit in the margin.
 
-Not yet: one undo step per stroke (#37), merging strokes between devices (mamre#6), splitting an underline when its words wrap onto two lines, links and re-binding (stage 3).
+Not yet: one undo step per stroke (#37), merging strokes between devices (mamre#6), links and re-binding (stage 3).
 
 Ink in a Calamus document comes in two kinds, and they're stored differently:
 

@@ -48,6 +48,10 @@ public enum CalamusStyle {
     /// don't show, so a shaky underline still reads as one. 0 draws exactly
     /// what the pen did.
     public static var inkStability: Double = 4
+    /// How far past each side of the text ink can be drawn, in points: room
+    /// for a bar beside the lines. Touches there belong to the text view, so
+    /// keep it clear of whatever sits beside the text.
+    public static var inkMargin: Double = 24
 }
 
 /// Ink on the text, drawn the same way on every platform: a smooth path
@@ -76,6 +80,34 @@ enum CalamusInk {
         CGColor(
             red: CGFloat((rgba >> 24) & 0xFF) / 255, green: CGFloat((rgba >> 16) & 0xFF) / 255,
             blue: CGFloat((rgba >> 8) & 0xFF) / 255, alpha: CGFloat(rgba & 0xFF) / 255)
+    }
+
+    /// Draws strokes on a layer of its own, which reaches past its view's
+    /// sides by `CalamusStyle.inkMargin`, so ink in the margin shows.
+    final class Layer: NSObject, CALayerDelegate {
+        let layer = CALayer()
+        var strokes: [InkStroke] = [] { didSet { layer.setNeedsDisplay() } }
+        private var margin: CGFloat = 0
+
+        override init() {
+            super.init()
+            layer.delegate = self
+            layer.needsDisplayOnBoundsChange = true
+        }
+
+        /// Fits the layer to a view's bounds, plus the margin.
+        func fit(_ bounds: CGRect, scale: CGFloat) {
+            margin = CalamusStyle.inkMargin
+            layer.contentsScale = scale
+            layer.frame = bounds.insetBy(dx: -margin, dy: -margin)
+        }
+
+        func draw(_ layer: CALayer, in ctx: CGContext) {
+            ctx.translateBy(x: margin, y: margin)
+            CalamusInk.draw(strokes, in: ctx)
+        }
+
+        func action(for layer: CALayer, forKey event: String) -> CAAction? { NSNull() }
     }
 
     /// Every stroke, oldest first so the newest is on top.
