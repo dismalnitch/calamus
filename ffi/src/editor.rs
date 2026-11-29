@@ -219,14 +219,56 @@ pub struct InkPoint {
     pub time: f32,
 }
 
-/// A stroke on the text, where its paragraph is now: its points, how wide
-/// the pen was (points) and its colour (RGBA, as 0xRRGGBBAA).
+/// What a stroke is bound to: it's drawn wherever that is now, and hidden
+/// while its text is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum InkBinding {
+    /// Its paragraph: what anything binds to that fits nothing smaller.
+    Paragraph,
+    /// Some words: circled, underlined or struck through.
+    Words,
+    /// Whole lines, from a bar beside them.
+    Lines,
+}
+
+/// What a stroke was read as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum InkShape {
+    Free,
+    Circle,
+    Underline,
+    Strike,
+    Bar,
+}
+
+/// A stroke on the text, where what it marks is now: its points, how wide
+/// the pen was (points), its colour (RGBA, as 0xRRGGBBAA), what it's bound
+/// to and how sure that is (0 to 1).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct InkStroke {
     pub id: u64,
     pub points: Vec<InkPoint>,
     pub width: f64,
     pub color: u32,
+    pub binding: InkBinding,
+    pub shape: InkShape,
+    pub confidence: f32,
+}
+
+/// A stroke steadied as it's drawn: the pen drags the line on a string
+/// `radius` points long, so small wobbles don't show. 0 leaves it as drawn.
+/// Run it on the whole stroke so far each time a point comes in.
+#[uniffi::export]
+pub fn stabilise_ink(points: Vec<InkPoint>, radius: f64) -> Vec<InkPoint> {
+    let pt = PT as f64;
+    let points: Vec<calamus::ink::InkPoint> = points
+        .iter()
+        .map(|p| calamus::ink::InkPoint { x: p.x * pt, y: p.y * pt, pressure: p.pressure, time: p.time })
+        .collect();
+    calamus::ink::stabilise(&points, radius * pt)
+        .iter()
+        .map(|p| InkPoint { x: p.x / pt, y: p.y / pt, pressure: p.pressure, time: p.time })
+        .collect()
 }
 
 /// An editor for one block of text.
@@ -685,10 +727,11 @@ impl CalamusEditor {
 
     // Ink: marks on the text
 
-    /// Puts a finished stroke on the text, bound to the paragraph it was
-    /// drawn on: it follows that paragraph through edits and reflow, and
-    /// hides while its text is deleted. Returns its id, or nothing for a
-    /// stroke with no points.
+    /// Puts a finished stroke on the text, bound to what it marks (the
+    /// words it circles, underlines or strikes, the lines a bar beside them
+    /// covers) or else the paragraph it was drawn on. It follows what it's
+    /// bound to through edits and reflow, and hides while its text is
+    /// deleted. Returns its id, or nothing for a stroke with no points.
     pub fn add_stroke(&self, points: Vec<InkPoint>, width: f64, color: u32) -> Option<u64> {
         let points = points
             .into_iter()
@@ -713,6 +756,19 @@ impl CalamusEditor {
                     .collect(),
                 width: d.stroke.width / PT as f64,
                 color: d.stroke.color,
+                binding: match d.binding {
+                    calamus::ink::Binding::Paragraph => InkBinding::Paragraph,
+                    calamus::ink::Binding::Words => InkBinding::Words,
+                    calamus::ink::Binding::Lines => InkBinding::Lines,
+                },
+                shape: match d.shape {
+                    calamus::ink::Shape::Free => InkShape::Free,
+                    calamus::ink::Shape::Circle => InkShape::Circle,
+                    calamus::ink::Shape::Underline => InkShape::Underline,
+                    calamus::ink::Shape::Strike => InkShape::Strike,
+                    calamus::ink::Shape::Bar => InkShape::Bar,
+                },
+                confidence: d.confidence,
             })
             .collect()
     }

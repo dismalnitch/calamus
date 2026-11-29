@@ -43,6 +43,11 @@ public enum CalamusStyle {
     public static var ink: UInt32 = 0x2F6F_DBFF
     /// How wide new ink is, in points.
     public static var inkWidth: Double = 2
+    /// How much new ink is steadied as it's drawn, in points: the length of
+    /// the string the pen drags the line on. Wobbles smaller than this
+    /// don't show, so a shaky underline still reads as one. 0 draws exactly
+    /// what the pen did.
+    public static var inkStability: Double = 4
 }
 
 /// Ink on the text, drawn the same way on every platform: a smooth path
