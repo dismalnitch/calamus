@@ -423,3 +423,21 @@ fn a_document_is_one_text_of_paragraphs_with_kinds() {
     back.set_document(true);
     assert_eq!(kinds(&back), kinds(&e));
 }
+
+#[test]
+fn a_stroke_crosses_the_bridge_and_follows_its_paragraph() {
+    let e = editor("one\ntwo", 300.0);
+    let y = e.lines()[1].top + 10.0;
+    let pts: Vec<InkPoint> = (0..4).map(|i| InkPoint { x: 10.0 + i as f64, y, pressure: 0.5, time: 0.0 }).collect();
+    let id = e.add_stroke(pts, 2.0, 0x112233ff).unwrap();
+    e.replace(r(0, 0), "zero\n".into());
+    let s = e.strokes();
+    assert_eq!(s.len(), 1);
+    assert_eq!(s[0].id, id);
+    assert!((s[0].points[0].y - (e.lines()[2].top + 10.0)).abs() < 0.01, "moved down a line with \"two\"");
+    assert!((s[0].width - 2.0).abs() < 1e-9);
+    let saved = e.ink();
+    assert!(e.remove_stroke(id));
+    assert!(e.set_ink(saved));
+    assert_eq!(e.strokes().len(), 1);
+}

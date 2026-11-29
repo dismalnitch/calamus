@@ -210,6 +210,58 @@ final class CalamusTokenizer: UITextInputStringTokenizer {
     }
 }
 
+/// Follows a stroke: every point the touch passed through (coalesced, so
+/// the Pencil's full rate), with its pressure and time.
+final class CalamusInkGesture: UIGestureRecognizer {
+    struct Sample { let at: CGPoint; let pressure: Float; let time: TimeInterval }
+    private(set) var samples: [Sample] = []
+    private var taken = 0
+
+    /// The samples since the last take.
+    func take() -> [Sample] {
+        defer { taken = samples.count }
+        return Array(samples[taken...])
+    }
+
+    private func record(_ touches: Set<UITouch>, _ event: UIEvent) {
+        guard let touch = touches.first, let view else { return }
+        for t in event.coalescedTouches(for: touch) ?? [touch] {
+            let pressure: Float = t.type == .pencil && t.maximumPossibleForce > 0
+                ? Float(t.force / t.maximumPossibleForce) : 1
+            samples.append(Sample(at: t.preciseLocation(in: view), pressure: pressure, time: t.timestamp))
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touches.count == 1, state == .possible else { state = .failed; return }
+        samples = []
+        taken = 0
+        record(touches, event)
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        record(touches, event)
+        state = .changed
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        record(touches, event)
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .cancelled
+    }
+}
+
+/// Says no to Scribble (writing into the text with the Pencil): here the
+/// Pencil draws ink.
+final class CalamusNoScribble: NSObject, UIScribbleInteractionDelegate {
+    static let shared = CalamusNoScribble()
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
+}
+
 final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     static let size: CGFloat = 17
     static let lineHeight: CGFloat = 24
@@ -225,6 +277,77 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     var onTextChange: ((String) -> Void)?
     /// And with it the editor's history, to keep beside the text.
     var onHistoryChange: ((Data) -> Void)?
+    /// Ink was added or taken off: the strokes, to keep beside the history.
+    var onInkChange: ((Data) -> Void)?
+
+    // MARK: Ink
+
+    /// The strokes on the text, where their paragraphs are now.
+    private var strokes: [InkStroke] = []
+    /// The stroke being drawn, in points, and when it began.
+    private var drawing: [InkPoint] = []
+    private var drawingSince: TimeInterval = 0
+    /// The stroke being drawn, shown as it's drawn.
+    private let liveInk = CAShapeLayer()
+    private lazy var inkGesture = CalamusInkGesture(target: self, action: #selector(inked(_:)))
+
+    /// Pencil draws; a finger selects, scrolls and places the cursor. With
+    /// Draw with Finger on, a finger draws too (and a trackpad still selects).
+    private func routeTouches() {
+        let finger = CalamusSettings.drawWithFinger.isOn
+        let ink: [NSNumber] = finger
+            ? [UITouch.TouchType.pencil, .direct].map { NSNumber(value: $0.rawValue) }
+            : [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        let text: [NSNumber] = (finger ? [UITouch.TouchType.indirectPointer] : [.direct, .indirectPointer])
+            .map { NSNumber(value: $0.rawValue) }
+        inkGesture.allowedTouchTypes = ink
+        for g in gestureRecognizers ?? [] where g !== inkGesture { g.allowedTouchTypes = text }
+    }
+
+    @objc private func inked(_ g: CalamusInkGesture) {
+        switch g.state {
+        case .began:
+            drawing = []
+            drawingSince = g.samples.first?.time ?? 0
+            fallthrough
+        case .changed:
+            drawing += g.take().map { InkPoint(x: $0.at.x, y: $0.at.y, pressure: $0.pressure, time: Float($0.time - drawingSince)) }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            liveInk.strokeColor = CalamusInk.color(CalamusStyle.ink)
+            liveInk.lineWidth = CalamusStyle.inkWidth
+            liveInk.path = CalamusInk.path(drawing)
+            CATransaction.commit()
+        case .ended:
+            drawing += g.take().map { InkPoint(x: $0.at.x, y: $0.at.y, pressure: $0.pressure, time: Float($0.time - drawingSince)) }
+            if let editor, editor.addStroke(points: drawing, width: CalamusStyle.inkWidth, color: CalamusStyle.ink) != nil {
+                hasInk = true
+                reload()
+                keepInk()
+            }
+            fallthrough
+        default:
+            drawing = []
+            liveInk.path = nil
+        }
+    }
+
+    /// Whether this block has had ink: then every change to the text saves
+    /// the ink again, since the interim format keeps where each stroke's
+    /// paragraph starts (until mamre keeps strokes in the log: mamre#6).
+    private var hasInk = false
+
+    private func keepInk() {
+        guard hasInk, let editor else { return }
+        onInkChange?(editor.ink())
+    }
+
+    /// Takes the last stroke off (until ink joins the text's undo: calamus#37).
+    func removeLastStroke() {
+        guard let editor, let last = strokes.last, editor.removeStroke(id: last.id) else { return }
+        reload()
+        onInkChange?(editor.ink())
+    }
     // MARK: A document
 
     /// Whether the text is a whole document: paragraphs with kinds.
@@ -251,7 +374,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         guard let editor else { return }
         let before = editor.text()
         change(body)
-        if editor.text() == before { onHistoryChange?(editor.history()) }
+        if editor.text() == before { onHistoryChange?(editor.history()); keepInk() }
         reportBlocks()
     }
 
@@ -353,7 +476,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// A view of `text`, taken up from `history` if there's one kept: the
     /// text as it was left, with what the text alone can't say. `writer`
     /// is this device's person.
-    init(text: String, history: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = []) {
+    init(text: String, history: Data? = nil, ink: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = []) {
         let loaded = CalamusFonts.loaded
         fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, Self.size, nil) }
         editor = loaded.first.map { first in
@@ -375,9 +498,16 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             }
             synced = editor.text()
         }
+        if let ink, let editor, editor.setInk(bytes: ink) { hasInk = true }
         backgroundColor = .clear
         isOpaque = false
         contentMode = .redraw
+        liveInk.fillColor = nil
+        liveInk.lineCap = .round
+        liveInk.lineJoin = .round
+        layer.addSublayer(liveInk)
+        // The Pencil draws here, so it doesn't also write (Scribble).
+        addInteraction(UIScribbleInteraction(delegate: CalamusNoScribble.shared))
         let interaction = UITextInteraction(for: .editable)
         interaction.textInput = self
         addInteraction(interaction)
@@ -389,6 +519,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CalamusTextView, _) in
             view.setNeedsDisplay()
         }
+        addGestureRecognizer(inkGesture)
+        routeTouches()
         sideFlag.isHidden = true
         sideFlag.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(flipSide)))
         addSubview(sideFlag)
@@ -439,6 +571,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         inputDelegate?.textDidChange(self)
         reload()
         selectionChanged()
+        keepInk()
     }
 
     /// How tall the text is set `width` wide.
@@ -531,6 +664,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     @objc private func staysPutChanged() {
+        // Any setting may have changed: Draw with Finger decides who draws.
+        routeTouches()
         guard let editor, editor.staysPut() != Self.staysPut else { return }
         editor.setStaysPut(on: Self.staysPut)
         sideChanged()
@@ -594,6 +729,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     private func reload() {
         let before = lines.last.map { $0.top + $0.height }
         lines = editor?.lines() ?? []
+        strokes = editor?.strokes() ?? []
         if before != lines.last.map({ $0.top + $0.height }) { invalidateIntrinsicContentSize() }
         showSide()
         setNeedsDisplay()
@@ -613,6 +749,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             synced = now
             onTextChange?(now)
             onHistoryChange?(editor.history())
+            keepInk()
         }
     }
 
@@ -700,6 +837,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 ctx.restoreGState()
             }
         }
+        // Ink on the text, over it.
+        CalamusInk.draw(strokes, in: ctx)
     }
 
     // MARK: UIKeyInput
@@ -885,6 +1024,10 @@ public struct CalamusField: UIViewRepresentable {
     var history: (() -> Data?)?
     var writer = "calamus"
     var onHistory: ((Data) -> Void)?
+    /// Where to read the block's kept ink (asked once, when the view's
+    /// made), and somewhere to hand it each time a stroke goes on or off.
+    var ink: (() -> Data?)?
+    var onInk: ((Data) -> Void)?
     /// Where to put the cursor when `focus` gives it the keyboard.
     var caret: Int?
     var onReturn: ((_ head: String, _ tail: String) -> Void)?
@@ -900,9 +1043,12 @@ public struct CalamusField: UIViewRepresentable {
         text: Binding<String>, editing: Binding<Bool>, focus: Binding<Bool>, placeholder: String = "",
         history: (() -> Data?)? = nil, writer: String = "calamus", onHistory: ((Data) -> Void)? = nil,
         caret: Int? = nil, onReturn: ((_ head: String, _ tail: String) -> Void)? = nil, onJoin: (() -> Bool)? = nil,
-        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil
+        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil,
+        ink: (() -> Data?)? = nil, onInk: ((Data) -> Void)? = nil
     ) {
         _text = text
+        self.ink = ink
+        self.onInk = onInk
         _editing = editing
         _focus = focus
         self.placeholder = placeholder
@@ -920,7 +1066,7 @@ public struct CalamusField: UIViewRepresentable {
     // The view is handed over as a plain UIView, so CalamusTextView (and the
     // whole text-input protocol it answers) stays inside the package.
     public func makeUIView(context: Context) -> UIView {
-        let view = CalamusTextView(text: text, history: history?(), writer: writer, document: document, kinds: kinds)
+        let view = CalamusTextView(text: text, history: history?(), ink: ink?(), writer: writer, document: document, kinds: kinds)
         handle?.view = view
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -932,6 +1078,7 @@ public struct CalamusField: UIViewRepresentable {
         view.placeholder = placeholder
         view.onTextChange = { text = $0 }
         view.onHistoryChange = onHistory
+        view.onInkChange = onInk
         view.onFocusChange = { editing = $0 }
         view.onReturn = onReturn
         view.onBlocksChange = handle.map { handle in { handle.report($0, current: $1) } }

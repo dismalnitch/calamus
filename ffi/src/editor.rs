@@ -208,6 +208,27 @@ pub struct EditBlock {
     pub height: f64,
 }
 
+/// One point of a pen stroke, in points down and right from the top-left of
+/// the text: how hard (0 to 1; 1 for a mouse) and when (seconds since the
+/// stroke began).
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct InkPoint {
+    pub x: f64,
+    pub y: f64,
+    pub pressure: f32,
+    pub time: f32,
+}
+
+/// A stroke on the text, where its paragraph is now: its points, how wide
+/// the pen was (points) and its colour (RGBA, as 0xRRGGBBAA).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct InkStroke {
+    pub id: u64,
+    pub points: Vec<InkPoint>,
+    pub width: f64,
+    pub color: u32,
+}
+
 /// An editor for one block of text.
 #[derive(uniffi::Object)]
 pub struct CalamusEditor {
@@ -660,5 +681,56 @@ impl CalamusEditor {
     /// Set the text again `width` points wide.
     pub fn set_width(&self, width: f64) {
         self.editor().set_width(sp(width));
+    }
+
+    // Ink: marks on the text
+
+    /// Puts a finished stroke on the text, bound to the paragraph it was
+    /// drawn on: it follows that paragraph through edits and reflow, and
+    /// hides while its text is deleted. Returns its id, or nothing for a
+    /// stroke with no points.
+    pub fn add_stroke(&self, points: Vec<InkPoint>, width: f64, color: u32) -> Option<u64> {
+        let points = points
+            .into_iter()
+            .map(|p| calamus::ink::InkPoint { x: p.x * PT as f64, y: p.y * PT as f64, pressure: p.pressure, time: p.time })
+            .collect();
+        self.editor().add_stroke(calamus::ink::Stroke { points, width: width * PT as f64, color })
+    }
+
+    /// Every stroke whose text is there, where it is now, oldest first (so
+    /// draw them in order and the newest is on top).
+    pub fn strokes(&self) -> Vec<InkStroke> {
+        self.editor()
+            .strokes()
+            .into_iter()
+            .map(|d| InkStroke {
+                id: d.id,
+                points: d
+                    .stroke
+                    .points
+                    .iter()
+                    .map(|p| InkPoint { x: p.x / PT as f64, y: p.y / PT as f64, pressure: p.pressure, time: p.time })
+                    .collect(),
+                width: d.stroke.width / PT as f64,
+                color: d.stroke.color,
+            })
+            .collect()
+    }
+
+    /// Takes a stroke off the text; `false` if there's none with `id`.
+    pub fn remove_stroke(&self, id: u64) -> bool {
+        self.editor().remove_stroke(id)
+    }
+
+    /// The strokes as bytes, to keep beside the block's history until the
+    /// document's log holds them (mamre#6). `set_ink` takes them back.
+    pub fn ink(&self) -> Vec<u8> {
+        self.editor().ink()
+    }
+
+    /// Replaces the strokes with those in `bytes` (from `ink`). `false`,
+    /// and no change, if the bytes aren't strokes.
+    pub fn set_ink(&self, bytes: Vec<u8>) -> bool {
+        self.editor().set_ink(&bytes)
     }
 }

@@ -18,6 +18,6 @@ mod error;
 
 pub use editor::{
     CalamusEditor, EditAffinity, EditBlock, EditEdge, EditKind, EditLine, EditPlace, EditRange, EditRect, EditSide,
-    EditUnit, EditorFont,
+    EditUnit, EditorFont, InkPoint, InkStroke,
 };
 pub use error::{CalamusError, Result};

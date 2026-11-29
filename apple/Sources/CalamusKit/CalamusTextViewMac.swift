@@ -77,7 +77,7 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
 
     /// A view of `text`, taken up from `history` if there's one kept.
     /// `writer` is this device's person.
-    init(text: String, history: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = []) {
+    init(text: String, history: Data? = nil, ink: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = []) {
         let loaded = CalamusFonts.loaded
         fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, Self.size, nil) }
         editor = loaded.first.map { first in
@@ -88,6 +88,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         }
         synced = text
         super.init(frame: .zero)
+        // Ink drawn elsewhere (the iPad) shows here; drawing it here comes later.
+        if let ink, let editor { _ = editor.setInk(bytes: ink) }
         if document, let editor {
             isDocument = true
             editor.setDocument(on: true)
@@ -297,9 +299,12 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
 
     // MARK: Changes
 
+    private var strokes: [InkStroke] = []
+
     private func reload() {
         let before = lines.last.map { $0.top + $0.height }
         lines = editor?.lines() ?? []
+        strokes = editor?.strokes() ?? []
         if before != lines.last.map({ $0.top + $0.height }) { invalidateIntrinsicContentSize() }
         needsDisplay = true
     }
@@ -657,6 +662,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
                 ctx.restoreGState()
             }
         }
+        // Ink on the text, over it.
+        CalamusInk.draw(strokes, in: ctx)
         // The cursor, and its flag.
         guard isFocused, selection.start == selection.end else { return }
         ctx.setFillColor(accent.cgColor)
@@ -763,6 +770,10 @@ public struct CalamusField: NSViewRepresentable {
     var history: (() -> Data?)?
     var writer = "calamus"
     var onHistory: ((Data) -> Void)?
+    /// The block's kept ink, read once when the view's made. Shown here;
+    /// drawing on the Mac comes later, so `onInk` isn't called yet.
+    var ink: (() -> Data?)?
+    var onInk: ((Data) -> Void)?
     /// Where to put the cursor when `focus` gives it the keyboard.
     var caret: Int?
     var onReturn: ((_ head: String, _ tail: String) -> Void)?
@@ -778,9 +789,12 @@ public struct CalamusField: NSViewRepresentable {
         text: Binding<String>, editing: Binding<Bool>, focus: Binding<Bool>, placeholder: String = "",
         history: (() -> Data?)? = nil, writer: String = "calamus", onHistory: ((Data) -> Void)? = nil,
         caret: Int? = nil, onReturn: ((_ head: String, _ tail: String) -> Void)? = nil, onJoin: (() -> Bool)? = nil,
-        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil
+        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil,
+        ink: (() -> Data?)? = nil, onInk: ((Data) -> Void)? = nil
     ) {
         _text = text
+        self.ink = ink
+        self.onInk = onInk
         _editing = editing
         _focus = focus
         self.placeholder = placeholder
@@ -798,7 +812,7 @@ public struct CalamusField: NSViewRepresentable {
     // The view is handed over as a plain NSView, so CalamusTextView (and the
     // whole text-input protocol it answers) stays inside the package.
     public func makeNSView(context: Context) -> NSView {
-        let view = CalamusTextView(text: text, history: history?(), writer: writer, document: document, kinds: kinds)
+        let view = CalamusTextView(text: text, history: history?(), ink: ink?(), writer: writer, document: document, kinds: kinds)
         handle?.view = view
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
