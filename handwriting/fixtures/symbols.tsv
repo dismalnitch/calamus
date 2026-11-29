@@ -1,0 +1,16 @@
+# name	expected	hw synth markup
+greek	α β γ δ θ λ μ π σ ω	{greek:a b g d q l m p s w}
+upper	Δ Σ Ω Φ	{greek:D S W F}
+quad	Δ = b² - 4ac	{greek:D} = b{sup:2} - 4ac
+emc	E = mc²	E = mc{sup:2}
+lambda	λ = h/p	{greek:l} = h/p
+units	5 μm at 37°C	5 {greek:m}m at 37{mathlow:`}C
+water	H₂O	H{sub:2}O
+co2	CO₂ + H₂O	CO{sub:2} + H{sub:2}O
+rxn	2H₂ + O₂ → 2H₂O	2H{sub:2} + O{sub:2} {mathlow:i} 2H{sub:2}O
+integral	∫ x dx	{mathlow:q} x dx
+sum	∑ n = 10	{mathlow:;} n = 10
+partial	∂f/∂x	{mathlow:m}f/{mathlow:m}x
+neq	a ≠ b	a {mathlow:?} b
+pm	x = 3 ± 2	x = 3 {mathlow:!} 2
+inf	n → ∞	n {mathlow:i} {mathlow:_}
