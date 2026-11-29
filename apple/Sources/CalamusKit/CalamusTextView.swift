@@ -316,11 +316,12 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             CATransaction.setDisableActions(true)
             liveInk.strokeColor = CalamusInk.color(CalamusStyle.ink)
             liveInk.lineWidth = CalamusStyle.inkWidth
-            liveInk.path = CalamusInk.path(drawing)
+            liveInk.path = CalamusInk.path(stabiliseInk(points: drawing, radius: CalamusStyle.inkStability))
             CATransaction.commit()
         case .ended:
             drawing += g.take().map { InkPoint(x: $0.at.x, y: $0.at.y, pressure: $0.pressure, time: Float($0.time - drawingSince)) }
-            if let editor, editor.addStroke(points: drawing, width: CalamusStyle.inkWidth, color: CalamusStyle.ink) != nil {
+            let steady = stabiliseInk(points: drawing, radius: CalamusStyle.inkStability)
+            if let editor, editor.addStroke(points: steady, width: CalamusStyle.inkWidth, color: CalamusStyle.ink) != nil {
                 hasInk = true
                 reload()
                 keepInk()

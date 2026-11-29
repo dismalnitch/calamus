@@ -671,10 +671,11 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CalamusEditorProtocol: AnyObject, Sendable {
     
     /**
-     * Puts a finished stroke on the text, bound to the paragraph it was
-     * drawn on: it follows that paragraph through edits and reflow, and
-     * hides while its text is deleted. Returns its id, or nothing for a
-     * stroke with no points.
+     * Puts a finished stroke on the text, bound to what it marks (the
+     * words it circles, underlines or strikes, the lines a bar beside them
+     * covers) or else the paragraph it was drawn on. It follows what it's
+     * bound to through edits and reflow, and hides while its text is
+     * deleted. Returns its id, or nothing for a stroke with no points.
      */
     func addStroke(points: [InkPoint], width: Double, color: UInt32)  -> UInt64?
     
@@ -1033,10 +1034,11 @@ public static func `open`(history: Data, writer: String, text: String, font: Edi
 
     
     /**
-     * Puts a finished stroke on the text, bound to the paragraph it was
-     * drawn on: it follows that paragraph through edits and reflow, and
-     * hides while its text is deleted. Returns its id, or nothing for a
-     * stroke with no points.
+     * Puts a finished stroke on the text, bound to what it marks (the
+     * words it circles, underlines or strikes, the lines a bar beside them
+     * covers) or else the paragraph it was drawn on. It follows what it's
+     * bound to through edits and reflow, and hides while its text is
+     * deleted. Returns its id, or nothing for a stroke with no points.
      */
 open func addStroke(points: [InkPoint], width: Double, color: UInt32) -> UInt64?  {
     return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
@@ -2295,22 +2297,29 @@ public func FfiConverterTypeInkPoint_lower(_ value: InkPoint) -> RustBuffer {
 
 
 /**
- * A stroke on the text, where its paragraph is now: its points, how wide
- * the pen was (points) and its colour (RGBA, as 0xRRGGBBAA).
+ * A stroke on the text, where what it marks is now: its points, how wide
+ * the pen was (points), its colour (RGBA, as 0xRRGGBBAA), what it's bound
+ * to and how sure that is (0 to 1).
  */
 public struct InkStroke: Equatable, Hashable {
     public var id: UInt64
     public var points: [InkPoint]
     public var width: Double
     public var color: UInt32
+    public var binding: InkBinding
+    public var shape: InkShape
+    public var confidence: Float
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: UInt64, points: [InkPoint], width: Double, color: UInt32) {
+    public init(id: UInt64, points: [InkPoint], width: Double, color: UInt32, binding: InkBinding, shape: InkShape, confidence: Float) {
         self.id = id
         self.points = points
         self.width = width
         self.color = color
+        self.binding = binding
+        self.shape = shape
+        self.confidence = confidence
     }
 
     
@@ -2332,7 +2341,10 @@ public struct FfiConverterTypeInkStroke: FfiConverterRustBuffer {
                 id: FfiConverterUInt64.read(from: &buf), 
                 points: FfiConverterSequenceTypeInkPoint.read(from: &buf), 
                 width: FfiConverterDouble.read(from: &buf), 
-                color: FfiConverterUInt32.read(from: &buf)
+                color: FfiConverterUInt32.read(from: &buf), 
+                binding: FfiConverterTypeInkBinding.read(from: &buf), 
+                shape: FfiConverterTypeInkShape.read(from: &buf), 
+                confidence: FfiConverterFloat.read(from: &buf)
         )
     }
 
@@ -2341,6 +2353,9 @@ public struct FfiConverterTypeInkStroke: FfiConverterRustBuffer {
         FfiConverterSequenceTypeInkPoint.write(value.points, into: &buf)
         FfiConverterDouble.write(value.width, into: &buf)
         FfiConverterUInt32.write(value.color, into: &buf)
+        FfiConverterTypeInkBinding.write(value.binding, into: &buf)
+        FfiConverterTypeInkShape.write(value.shape, into: &buf)
+        FfiConverterFloat.write(value.confidence, into: &buf)
     }
 }
 
@@ -2785,6 +2800,182 @@ public func FfiConverterTypeEditUnit_lower(_ value: EditUnit) -> RustBuffer {
 }
 
 
+
+/**
+ * What a stroke is bound to: it's drawn wherever that is now, and hidden
+ * while its text is gone.
+ */
+
+public enum InkBinding: Equatable, Hashable {
+    
+    /**
+     * Its paragraph: what anything binds to that fits nothing smaller.
+     */
+    case paragraph
+    /**
+     * Some words: circled, underlined or struck through.
+     */
+    case words
+    /**
+     * Whole lines, from a bar beside them.
+     */
+    case lines
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension InkBinding: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInkBinding: FfiConverterRustBuffer {
+    typealias SwiftType = InkBinding
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> InkBinding {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .paragraph
+        
+        case 2: return .words
+        
+        case 3: return .lines
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: InkBinding, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .paragraph:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .words:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .lines:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkBinding_lift(_ buf: RustBuffer) throws -> InkBinding {
+    return try FfiConverterTypeInkBinding.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkBinding_lower(_ value: InkBinding) -> RustBuffer {
+    return FfiConverterTypeInkBinding.lower(value)
+}
+
+
+
+/**
+ * What a stroke was read as.
+ */
+
+public enum InkShape: Equatable, Hashable {
+    
+    case free
+    case circle
+    case underline
+    case strike
+    case bar
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension InkShape: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInkShape: FfiConverterRustBuffer {
+    typealias SwiftType = InkShape
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> InkShape {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .free
+        
+        case 2: return .circle
+        
+        case 3: return .underline
+        
+        case 4: return .strike
+        
+        case 5: return .bar
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: InkShape, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .free:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .circle:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .underline:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .strike:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .bar:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkShape_lift(_ buf: RustBuffer) throws -> InkShape {
+    return try FfiConverterTypeInkShape.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkShape_lower(_ value: InkShape) -> RustBuffer {
+    return FfiConverterTypeInkShape.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -3129,6 +3320,20 @@ fileprivate struct FfiConverterSequenceTypeInkStroke: FfiConverterRustBuffer {
         return seq
     }
 }
+/**
+ * A stroke steadied as it's drawn: the pen drags the line on a string
+ * `radius` points long, so small wobbles don't show. 0 leaves it as drawn.
+ * Run it on the whole stroke so far each time a point comes in.
+ */
+public func stabiliseInk(points: [InkPoint], radius: Double) -> [InkPoint]  {
+    return try!  FfiConverterSequenceTypeInkPoint.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_func_stabilise_ink(
+        FfiConverterSequenceTypeInkPoint.lower(points),
+        FfiConverterDouble.lower(radius),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -3145,7 +3350,10 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke() != 44701) {
+    if (uniffi_calamus_ffi_checksum_func_stabilise_ink() != 59516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke() != 35040) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_blocks() != 45005) {

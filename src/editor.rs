@@ -25,7 +25,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::bidi::{self, Stretch};
 use crate::buffer::{Anchor, Buffer, BufferError, Edge, Isolate, Unit};
-use crate::ink::{self, DrawnStroke, Saved, Stroke};
+use crate::ink::{self, Binding, DrawnStroke, LineBox, Saved, Shape, Stroke, WordBox};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
 pub use crate::display::{Affinity, Display, Line, Place, Rect, Stop, StopIndex};
 use crate::layout::Font;
@@ -43,16 +43,23 @@ pub struct Side {
     pub held: bool,
 }
 
-/// A stroke on the text: its points relative to its paragraph, which is
-/// held by two anchors, at its start and its end.
+/// A stroke on the text, bound to a paragraph, some words or some lines,
+/// held by two anchors at the start and end of what it's bound to. Its
+/// points are relative to the box that text was in when it was bound
+/// (`reference`: x, y, width, height); it's drawn relative to where that
+/// box is now.
 struct Mark {
     id: u64,
     stroke: Stroke,
     start: Anchor,
     end: Anchor,
-    /// Whether the paragraph had text when the stroke was bound: then its
-    /// ends meeting means the text is gone.
+    /// Whether what it's bound to had text when the stroke was bound: then
+    /// its ends meeting means the text is gone.
     had_text: bool,
+    binding: Binding,
+    shape: Shape,
+    confidence: f32,
+    reference: [f64; 4],
 }
 
 pub struct Editor {
@@ -188,32 +195,67 @@ impl Editor {
     // Ink: marks on the text
 
     /// Binds a stroke (its points down and right from the top-left of the
-    /// text) to the paragraph it was drawn on: the one with a line at its
-    /// middle, or the nearest. Returns its id; `None` with no points.
+    /// text) to what it marks: the words it circles, underlines or strikes
+    /// through, the lines a bar beside them covers, or else the paragraph
+    /// it was drawn on (the one with a line at its middle, or the nearest).
+    /// Returns its id; `None` with no points.
     pub fn add_stroke(&mut self, stroke: Stroke) -> Option<u64> {
         if stroke.points.is_empty() {
             return None;
         }
         let (lo, hi) = stroke.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
-        let (start, end, top) = self.paragraph_near((lo + hi) / 2.0)?;
+        let reading = ink::read(&stroke.points, &self.line_boxes(lo, hi));
+        let (start, end) = match reading.range {
+            Some(r) if reading.binding != Binding::Paragraph => r,
+            _ => {
+                let (start, end, _) = self.paragraph_near((lo + hi) / 2.0)?;
+                (start, end)
+            }
+        };
+        let reference = self.reference(reading.binding, start, end)?;
         let (a, b) = (self.buffer.anchor(start)?, self.buffer.anchor(end)?);
         let id = self.next_mark;
         self.next_mark += 1;
-        let points = stroke.points.iter().map(|p| ink::InkPoint { y: p.y - top as f64, ..*p }).collect();
-        self.marks.push(Mark { id, stroke: Stroke { points, ..stroke }, start: a, end: b, had_text: end > start });
+        let points = stroke.points.iter().map(|p| ink::InkPoint { x: p.x - reference[0], y: p.y - reference[1], ..*p }).collect();
+        self.marks.push(Mark {
+            id,
+            stroke: Stroke { points, ..stroke },
+            start: a,
+            end: b,
+            had_text: end > start,
+            binding: reading.binding,
+            shape: reading.shape,
+            confidence: reading.confidence,
+            reference,
+        });
         Some(id)
     }
 
-    /// Every stroke whose text is there, where its paragraph is now, oldest
-    /// first.
+    /// Every stroke whose text is there, where that text is now, oldest
+    /// first. A stroke on words keeps to them (stretched across, if they've
+    /// grown or shrunk on one line); a bar beside lines stretches with them.
     pub fn strokes(&self) -> Vec<DrawnStroke> {
         self.marks
             .iter()
             .filter_map(|m| {
-                let start = self.mark_start(m)?;
-                let top = self.paragraph_top(start)? as f64;
-                let points = m.stroke.points.iter().map(|p| ink::InkPoint { y: p.y + top, ..*p }).collect();
-                Some(DrawnStroke { id: m.id, stroke: Stroke { points, ..m.stroke.clone() } })
+                let (start, end) = self.mark_range(m)?;
+                let now = self.reference(m.binding, start, end)?;
+                let was = m.reference;
+                let sx = if m.binding == Binding::Words && was[2] > 0.0 && now[2] > 0.0 && self.one_line(start, end) {
+                    now[2] / was[2]
+                } else {
+                    1.0
+                };
+                let sy = if m.binding == Binding::Lines && was[3] > 0.0 && now[3] > 0.0 { now[3] / was[3] } else { 1.0 };
+                let points =
+                    m.stroke.points.iter().map(|p| ink::InkPoint { x: now[0] + p.x * sx, y: now[1] + p.y * sy, ..*p }).collect();
+                Some(DrawnStroke {
+                    id: m.id,
+                    stroke: Stroke { points, ..m.stroke.clone() },
+                    binding: m.binding,
+                    shape: m.shape,
+                    confidence: m.confidence,
+                })
             })
             .collect()
     }
@@ -234,33 +276,148 @@ impl Editor {
         let saved: Vec<Saved> = self
             .marks
             .iter()
-            .filter_map(|m| Some(Saved { id: m.id, start: self.mark_start(m)?, stroke: m.stroke.clone() }))
+            .filter_map(|m| {
+                let (start, end) = self.mark_range(m)?;
+                Some(Saved {
+                    id: m.id,
+                    start,
+                    end,
+                    stroke: m.stroke.clone(),
+                    binding: m.binding,
+                    shape: m.shape,
+                    confidence: m.confidence,
+                    reference: m.reference,
+                })
+            })
             .collect();
         ink::save(&saved)
     }
 
     /// Replaces the strokes with those in `bytes` ([`Editor::ink`]), each
-    /// bound again to the paragraph that starts where its did. `false`
-    /// (and no change) if the bytes aren't strokes.
+    /// bound again to the text where its was: a paragraph stroke to the
+    /// paragraph starting there, others to the same bytes. `false` (and no
+    /// change) if the bytes aren't strokes.
     pub fn set_ink(&mut self, bytes: &[u8]) -> bool {
         let Some(saved) = ink::load(bytes) else { return false };
         for m in std::mem::take(&mut self.marks) {
             self.buffer.release(m.start);
             self.buffer.release(m.end);
         }
+        let len = self.flat.len();
         for s in saved {
-            let Some((start, end)) = self.paragraph_range(s.start.min(self.flat.len())) else { continue };
+            let (start, end, reference) = if s.binding == Binding::Paragraph {
+                let Some((start, end)) = self.paragraph_range(s.start.min(len)) else { continue };
+                // Stage one kept no box: its points were from the paragraph's top, x from the text's left.
+                let Some(top) = self.paragraph_top(start) else { continue };
+                let reference = if s.reference == [0.0; 4] { [0.0, top as f64, 0.0, 0.0] } else { s.reference };
+                (start, end, reference)
+            } else {
+                let (start, end) = (self.floor_char(s.start.min(len)), self.floor_char(s.end.min(len)));
+                (start, end, s.reference)
+            };
             let (Some(a), Some(b)) = (self.buffer.anchor(start), self.buffer.anchor(end)) else { continue };
             self.next_mark = self.next_mark.max(s.id + 1);
-            self.marks.push(Mark { id: s.id, stroke: s.stroke, start: a, end: b, had_text: end > start });
+            self.marks.push(Mark {
+                id: s.id,
+                stroke: s.stroke,
+                start: a,
+                end: b,
+                had_text: end > start,
+                binding: s.binding,
+                shape: s.shape,
+                confidence: s.confidence,
+                reference,
+            });
         }
         true
     }
 
-    /// Where a mark's paragraph starts now; `None` while its text is gone.
-    fn mark_start(&self, m: &Mark) -> Option<usize> {
+    /// The bytes a mark is bound to now; `None` while its text is gone.
+    fn mark_range(&self, m: &Mark) -> Option<(usize, usize)> {
         let (start, end) = (self.buffer.position(&m.start)?, self.buffer.position(&m.end)?);
-        (!m.had_text || start < end).then_some(start)
+        (!m.had_text || start < end).then_some((start, end))
+    }
+
+    /// The box a mark's points are relative to, for what it's bound to:
+    /// a paragraph's first line top (x from the text's left), the first
+    /// piece of some words as set, or the lines from the first's top to
+    /// the last's bottom.
+    fn reference(&self, binding: Binding, start: usize, end: usize) -> Option<[f64; 4]> {
+        match binding {
+            Binding::Paragraph => Some([0.0, self.paragraph_top(start)? as f64, 0.0, 0.0]),
+            Binding::Words => {
+                let r = *self.selection_rects(Range { start, end }).first()?;
+                Some([r.x as f64, r.y as f64, r.width as f64, r.height as f64])
+            }
+            Binding::Lines => {
+                let lines = self.display.lines();
+                let first = lines.partition_point(|l| l.start <= start).checked_sub(1)?;
+                let last = lines.partition_point(|l| l.start < end.max(start + 1)).checked_sub(1)?.max(first);
+                let (a, b) = (&lines[first], &lines[last]);
+                Some([0.0, a.top as f64, 0.0, (b.top + b.height - a.top) as f64])
+            }
+        }
+    }
+
+    /// Whether `start..end` is set on one line.
+    fn one_line(&self, start: usize, end: usize) -> bool {
+        self.selection_rects(Range { start, end }).len() <= 1
+    }
+
+    fn floor_char(&self, mut at: usize) -> usize {
+        while !self.flat.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    }
+
+    /// The lines from a line above `lo` to a line below `hi`, with their
+    /// words (as a double click picks them) and where each is: what a
+    /// stroke there is read against.
+    fn line_boxes(&self, lo: f64, hi: f64) -> Vec<LineBox> {
+        let lines = self.display.lines();
+        let mut out = Vec::new();
+        for (i, l) in lines.iter().enumerate() {
+            let (top, bottom) = (l.top as f64, (l.top + l.height) as f64);
+            if bottom + l.height as f64 <= lo || top - l.height as f64 >= hi {
+                continue;
+            }
+            let end = lines.get(i + 1).map(|n| n.start).unwrap_or(self.flat.len());
+            let mut words = Vec::new();
+            let mut at = l.start;
+            while at < end {
+                let next = self.flat[at..].chars().next().map(|c| at + c.len_utf8()).unwrap_or(end);
+                match self.unit_range_at(at, Unit::MamreWord) {
+                    Some(r) if r.start >= at && r.end > r.start => {
+                        let wend = r.end.min(end);
+                        if let Some(rect) = self.selection_rects(Range { start: r.start, end: wend }).first() {
+                            words.push(WordBox {
+                                start: r.start,
+                                end: wend,
+                                x: rect.x as f64,
+                                y: rect.y as f64,
+                                width: rect.width as f64,
+                                height: rect.height as f64,
+                            });
+                        }
+                        at = wend.max(next);
+                    }
+                    _ => at = next,
+                }
+            }
+            // The line's own end: before its break, if it ends a paragraph.
+            let lend = if self.flat[..end].ends_with('\n') { end - 1 } else { end }.max(l.start);
+            out.push(LineBox {
+                start: l.start,
+                end: lend,
+                top,
+                height: l.height as f64,
+                baseline: l.baseline as f64,
+                size: l.size as f64,
+                words,
+            });
+        }
+        out
     }
 
     /// The paragraph with a line at `y` (scaled points down from the top),

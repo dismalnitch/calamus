@@ -1,6 +1,14 @@
 # Ink in Calamus
 
-Written 29 November 2026. A design. **Built so far** (stage 1, interim storage): strokes bind to their paragraph with mamre-text anchors, follow it through edits, moves and reflow, hide while it's deleted, and save with the host (`ink()` / `set_ink()`, kept beside the history until mamre#6 puts them in the log). On iPad the Pencil draws (`CalamusSettings.drawWithFinger` lets a finger draw too); the Mac shows ink but can't draw yet. Not yet: one undo step per stroke (#37), merging strokes between devices (mamre#6).
+Written 29 November 2026. A design. **Built so far** (stages 1 and 2, interim storage):
+
+- Strokes bind to the most specific thing that explains them (`ink::read`): a loop round words to those words, a flat line under words as an underline and through their letters as a strike, a tall bar beside lines to those lines, and anything else to its paragraph. Each keeps its shape and a confidence; under 0.4, it falls back to the paragraph. Lines are chosen by where their letters sit, not their boxes, so a low underline still belongs to the line above.
+- Bindings are held by two mamre-text anchors and redrawn relative to their text's box now: a circle stays on its word through edits and reflow, a bar stretches with its lines, and a mark hides while its text is deleted.
+- Strokes are steadied as they're drawn (`ink::stabilise`, `CalamusStyle.inkStability`, 4pt by default).
+- They save with the host (`ink()` / `set_ink()`, format 2; stage 1's format still opens), kept beside the history until mamre#6 puts them in the log.
+- On iPad the Pencil draws (`CalamusSettings.drawWithFinger` lets a finger draw too); the Mac shows ink but can't draw yet. A bar has to start over the text for now: the view doesn't take touches in the margin.
+
+Not yet: one undo step per stroke (#37), merging strokes between devices (mamre#6), splitting an underline when its words wrap onto two lines, links and re-binding (stage 3).
 
 Ink in a Calamus document comes in two kinds, and they're stored differently:
 
@@ -57,7 +65,7 @@ This is the "fractal proximity" idea: a stroke shares a box with everything it's
 2. **Words and runs.** Circles and underlines by the most-specific rule, with confidence. Strike-through by height against the letters. A stroke can span lines or paragraphs: its anchor is a range.
 3. **Links and changing your mind.** A line between two marks becomes a link. Tap a mark to see what it's bound to and re-bind it.
 
-**Pen stabilisation** (smoothing the stroke as it's drawn, as drawing apps do) goes in before stage 2. Steadier lines make wobbly underlines read as underlines, not as crossings-out, so the rule has less to guess.
+**Pen stabilisation** (smoothing the stroke as it's drawn, as drawing apps do) went in with stage 2. Steadier lines make wobbly underlines read as underlines, not as crossings-out, so the rule has less to guess.
 
 ## Known hard cases
 
