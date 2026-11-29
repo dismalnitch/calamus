@@ -263,6 +263,11 @@ uint64_t uniffi_calamus_ffi_fn_constructor_calamuseditor_new(RustBuffer text, ui
 uint64_t uniffi_calamus_ffi_fn_constructor_calamuseditor_open(RustBuffer history, RustBuffer writer, RustBuffer text, uint64_t font, RustBuffer fallback, double size, double line_height, double width, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_ADD_STROKE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_ADD_STROKE
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_add_stroke(uint64_t ptr, RustBuffer points, double width, uint32_t color, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BLOCKS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BLOCKS
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_blocks(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -311,6 +316,11 @@ double uniffi_calamus_ffi_fn_method_calamuseditor_height(uint64_t ptr, RustCallS
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_HISTORY
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_history(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_INK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_INK
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_ink(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_KEPT_IN_RECTS
@@ -363,6 +373,11 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_place_beside(uint64_t ptr,
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_place_by_lines(uint64_t ptr, RustBuffer at, int32_t lines, RustBuffer goal_x, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REMOVE_STROKE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REMOVE_STROKE
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_remove_stroke(uint64_t ptr, uint64_t id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REPLACE
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REPLACE
 void uniffi_calamus_ffi_fn_method_calamuseditor_replace(uint64_t ptr, RustBuffer range, RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -386,6 +401,11 @@ void uniffi_calamus_ffi_fn_method_calamuseditor_set_caret(uint64_t ptr, RustBuff
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_document(uint64_t ptr, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_INK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_INK
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_set_ink(uint64_t ptr, RustBuffer bytes, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_KIND
@@ -431,6 +451,11 @@ int8_t uniffi_calamus_ffi_fn_method_calamuseditor_settle(uint64_t ptr, int8_t ri
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_STAYS_PUT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_STAYS_PUT
 int8_t uniffi_calamus_ffi_fn_method_calamuseditor_stays_put(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_STROKES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_STROKES
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_strokes(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TEXT
@@ -728,6 +753,12 @@ void ffi_calamus_ffi_rust_future_free_void(uint64_t handle
 void ffi_calamus_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_ADD_STROKE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_ADD_STROKE
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BLOCKS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BLOCKS
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_blocks(void
@@ -785,6 +816,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_height(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_HISTORY
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_INK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_INK
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_ink(void
     
 );
 #endif
@@ -848,6 +885,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_place_by_lines(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_REMOVE_STROKE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_REMOVE_STROKE
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_remove_stroke(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_REPLACE
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_REPLACE
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_replace(void
@@ -875,6 +918,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_caret(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_document(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_INK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_INK
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_ink(void
     
 );
 #endif
@@ -929,6 +978,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_settle(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_STAYS_PUT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_STAYS_PUT
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_stays_put(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_STROKES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_STROKES
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_strokes(void
     
 );
 #endif

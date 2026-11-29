@@ -1,6 +1,6 @@
 # Ink in Calamus
 
-Written 29 November 2026. A design, not a description of what's built: nothing here exists yet.
+Written 29 November 2026. A design. **Built so far** (stage 1, interim storage): strokes bind to their paragraph with mamre-text anchors, follow it through edits, moves and reflow, hide while it's deleted, and save with the host (`ink()` / `set_ink()`, kept beside the history until mamre#6 puts them in the log). On iPad the Pencil draws (`CalamusSettings.drawWithFinger` lets a finger draw too); the Mac shows ink but can't draw yet. Not yet: one undo step per stroke (#37), merging strokes between devices (mamre#6).
 
 Ink in a Calamus document comes in two kinds, and they're stored differently:
 

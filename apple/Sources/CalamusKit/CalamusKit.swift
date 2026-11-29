@@ -23,6 +23,12 @@ public enum CalamusSettings {
     /// host that lists its settings declares one with the same key.
     public nonisolated static let cursorStaysPut = CalamusSetting(
         key: "calamus.cursorStaysPut", title: "Cursor Stays Put", fallback: false)
+
+    /// Draw with a finger: a finger on the text draws ink instead of
+    /// selecting, for an iPad without a Pencil (and for the simulator).
+    /// Off, only the Pencil draws.
+    public nonisolated static let drawWithFinger = CalamusSetting(
+        key: "calamus.drawWithFinger", title: "Draw with Finger", fallback: false)
 }
 
 /// The colours the editor draws in. A host with a look of its own sets
@@ -33,4 +39,51 @@ public enum CalamusStyle {
     public static var text: Color = .primary
     /// The placeholder shown while the text is empty.
     public static var placeholder: Color = .secondary
+    /// New ink on the text, as 0xRRGGBBAA.
+    public static var ink: UInt32 = 0x2F6F_DBFF
+    /// How wide new ink is, in points.
+    public static var inkWidth: Double = 2
+}
+
+/// Ink on the text, drawn the same way on every platform: a smooth path
+/// through each stroke's points, round at the ends.
+enum CalamusInk {
+    static func path(_ points: [InkPoint]) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first else { return path }
+        path.move(to: CGPoint(x: first.x, y: first.y))
+        if points.count == 1 {
+            path.addLine(to: CGPoint(x: first.x + 0.01, y: first.y))
+            return path
+        }
+        // Through the midpoints, with each point as a control: smooth, and
+        // still through the stroke's ends.
+        for i in 1..<points.count {
+            let p = CGPoint(x: points[i - 1].x, y: points[i - 1].y)
+            let q = CGPoint(x: points[i].x, y: points[i].y)
+            path.addQuadCurve(to: CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2), control: p)
+        }
+        if let last = points.last { path.addLine(to: CGPoint(x: last.x, y: last.y)) }
+        return path
+    }
+
+    static func color(_ rgba: UInt32) -> CGColor {
+        CGColor(
+            red: CGFloat((rgba >> 24) & 0xFF) / 255, green: CGFloat((rgba >> 16) & 0xFF) / 255,
+            blue: CGFloat((rgba >> 8) & 0xFF) / 255, alpha: CGFloat(rgba & 0xFF) / 255)
+    }
+
+    /// Every stroke, oldest first so the newest is on top.
+    static func draw(_ strokes: [InkStroke], in ctx: CGContext) {
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        for s in strokes {
+            ctx.addPath(path(s.points))
+            ctx.setStrokeColor(color(s.color))
+            ctx.setLineWidth(s.width)
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
 }

@@ -529,6 +529,38 @@ fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
+    typealias FfiType = UInt64
+    typealias SwiftType = UInt64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
+    typealias FfiType = Float
+    typealias SwiftType = Float
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Float {
+        return try lift(readFloat(&buf))
+    }
+
+    public static func write(_ value: Float, into buf: inout [UInt8]) {
+        writeFloat(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
     typealias FfiType = Double
     typealias SwiftType = Double
@@ -639,6 +671,14 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CalamusEditorProtocol: AnyObject, Sendable {
     
     /**
+     * Puts a finished stroke on the text, bound to the paragraph it was
+     * drawn on: it follows that paragraph through edits and reflow, and
+     * hides while its text is deleted. Returns its id, or nothing for a
+     * stroke with no points.
+     */
+    func addStroke(points: [InkPoint], width: Double, color: UInt32)  -> UInt64?
+    
+    /**
      * The document's paragraphs as set, in order.
      */
     func blocks()  -> [EditBlock]
@@ -701,6 +741,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func history()  -> Data
     
     /**
+     * The strokes as bytes, to keep beside the block's history until the
+     * document's log holds them (mamre#6). `set_ink` takes them back.
+     */
+    func ink()  -> Data
+    
+    /**
      * The rectangles of the stretch that typing is being kept in, to
      * show the writer: the one the cursor's in, while they hold its side
      * or the cursor stays put. English typed into Hebrew this way is in
@@ -761,6 +807,11 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func placeByLines(at: EditPlace, lines: Int32, goalX: Double?)  -> EditPlace?
     
     /**
+     * Takes a stroke off the text; `false` if there's none with `id`.
+     */
+    func removeStroke(id: UInt64)  -> Bool
+    
+    /**
      * Replace `range` with `text`; the cursor goes after it, and any
      * marked text is forgotten.
      */
@@ -787,6 +838,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * change what a paragraph is.
      */
     func setDocument(on: Bool) 
+    
+    /**
+     * Replaces the strokes with those in `bytes` (from `ink`). `false`,
+     * and no change, if the bytes aren't strokes.
+     */
+    func setInk(bytes: Data)  -> Bool
     
     /**
      * Makes every paragraph the selection touches a `kind`.
@@ -842,6 +899,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func settle(rightToLeft: Bool)  -> Bool
     
     func staysPut()  -> Bool
+    
+    /**
+     * Every stroke whose text is there, where it is now, oldest first (so
+     * draw them in order and the newest is on top).
+     */
+    func strokes()  -> [InkStroke]
     
     func text()  -> String
     
@@ -968,6 +1031,24 @@ public static func `open`(history: Data, writer: String, text: String, font: Edi
 }
     
 
+    
+    /**
+     * Puts a finished stroke on the text, bound to the paragraph it was
+     * drawn on: it follows that paragraph through edits and reflow, and
+     * hides while its text is deleted. Returns its id, or nothing for a
+     * stroke with no points.
+     */
+open func addStroke(points: [InkPoint], width: Double, color: UInt32) -> UInt64?  {
+    return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_add_stroke(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeInkPoint.lower(points),
+        FfiConverterDouble.lower(width),
+        FfiConverterUInt32.lower(color),uniffiCallStatus
+    )
+})
+}
     
     /**
      * The document's paragraphs as set, in order.
@@ -1099,6 +1180,19 @@ open func history() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_calamus_ffi_fn_method_calamuseditor_history(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The strokes as bytes, to keep beside the block's history until the
+     * document's log holds them (mamre#6). `set_ink` takes them back.
+     */
+open func ink() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_ink(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -1247,6 +1341,19 @@ open func placeByLines(at: EditPlace, lines: Int32, goalX: Double?) -> EditPlace
 }
     
     /**
+     * Takes a stroke off the text; `false` if there's none with `id`.
+     */
+open func removeStroke(id: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_remove_stroke(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Replace `range` with `text`; the cursor goes after it, and any
      * marked text is forgotten.
      */
@@ -1309,6 +1416,20 @@ open func setDocument(on: Bool)  {try! rustCall() {
         FfiConverterBool.lower(on),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Replaces the strokes with those in `bytes` (from `ink`). `false`,
+     * and no change, if the bytes aren't strokes.
+     */
+open func setInk(bytes: Data) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_ink(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -1427,6 +1548,19 @@ open func staysPut() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_calamus_ffi_fn_method_calamuseditor_stays_put(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Every stroke whose text is there, where it is now, oldest first (so
+     * draw them in order and the newest is on top).
+     */
+open func strokes() -> [InkStroke]  {
+    return try!  FfiConverterSequenceTypeInkStroke.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_strokes(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -2094,6 +2228,139 @@ public func FfiConverterTypeEditSide_lower(_ value: EditSide) -> RustBuffer {
 
 
 /**
+ * One point of a pen stroke, in points down and right from the top-left of
+ * the text: how hard (0 to 1; 1 for a mouse) and when (seconds since the
+ * stroke began).
+ */
+public struct InkPoint: Equatable, Hashable {
+    public var x: Double
+    public var y: Double
+    public var pressure: Float
+    public var time: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(x: Double, y: Double, pressure: Float, time: Float) {
+        self.x = x
+        self.y = y
+        self.pressure = pressure
+        self.time = time
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension InkPoint: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInkPoint: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> InkPoint {
+        return
+            try InkPoint(
+                x: FfiConverterDouble.read(from: &buf), 
+                y: FfiConverterDouble.read(from: &buf), 
+                pressure: FfiConverterFloat.read(from: &buf), 
+                time: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: InkPoint, into buf: inout [UInt8]) {
+        FfiConverterDouble.write(value.x, into: &buf)
+        FfiConverterDouble.write(value.y, into: &buf)
+        FfiConverterFloat.write(value.pressure, into: &buf)
+        FfiConverterFloat.write(value.time, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkPoint_lift(_ buf: RustBuffer) throws -> InkPoint {
+    return try FfiConverterTypeInkPoint.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkPoint_lower(_ value: InkPoint) -> RustBuffer {
+    return FfiConverterTypeInkPoint.lower(value)
+}
+
+
+/**
+ * A stroke on the text, where its paragraph is now: its points, how wide
+ * the pen was (points) and its colour (RGBA, as 0xRRGGBBAA).
+ */
+public struct InkStroke: Equatable, Hashable {
+    public var id: UInt64
+    public var points: [InkPoint]
+    public var width: Double
+    public var color: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: UInt64, points: [InkPoint], width: Double, color: UInt32) {
+        self.id = id
+        self.points = points
+        self.width = width
+        self.color = color
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension InkStroke: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInkStroke: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> InkStroke {
+        return
+            try InkStroke(
+                id: FfiConverterUInt64.read(from: &buf), 
+                points: FfiConverterSequenceTypeInkPoint.read(from: &buf), 
+                width: FfiConverterDouble.read(from: &buf), 
+                color: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: InkStroke, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.id, into: &buf)
+        FfiConverterSequenceTypeInkPoint.write(value.points, into: &buf)
+        FfiConverterDouble.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.color, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkStroke_lift(_ buf: RustBuffer) throws -> InkStroke {
+    return try FfiConverterTypeInkStroke.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInkStroke_lower(_ value: InkStroke) -> RustBuffer {
+    return FfiConverterTypeInkStroke.lower(value)
+}
+
+
+/**
  * What can go wrong across the bridge.
  */
 public 
@@ -2545,6 +2812,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
     typealias SwiftType = Double?
 
@@ -2789,6 +3080,56 @@ fileprivate struct FfiConverterSequenceTypeEditRect: FfiConverterRustBuffer {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeInkPoint: FfiConverterRustBuffer {
+    typealias SwiftType = [InkPoint]
+
+    public static func write(_ value: [InkPoint], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeInkPoint.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [InkPoint] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [InkPoint]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeInkPoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeInkStroke: FfiConverterRustBuffer {
+    typealias SwiftType = [InkStroke]
+
+    public static func write(_ value: [InkStroke], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeInkStroke.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [InkStroke] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [InkStroke]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeInkStroke.read(from: &buf))
+        }
+        return seq
+    }
+}
+
 private enum InitializationResult {
     case ok
     case contractVersionMismatch
@@ -2803,6 +3144,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_calamus_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke() != 44701) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_blocks() != 45005) {
         return InitializationResult.apiChecksumMismatch
@@ -2832,6 +3176,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_history() != 23864) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_ink() != 6211) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_kept_in_rects() != 3271) {
@@ -2864,6 +3211,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_place_by_lines() != 56534) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_remove_stroke() != 56777) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_replace() != 31866) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2877,6 +3227,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_document() != 8941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_ink() != 7433) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_kind() != 46906) {
@@ -2904,6 +3257,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_stays_put() != 10161) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_strokes() != 49074) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_text() != 62909) {

@@ -14,6 +14,7 @@ use std::{fmt, range::Range};
 use mamre_rope::Rope;
 pub use mamre_rope::{Edge, Unit};
 use mamre_text::Text;
+pub use mamre_text::Anchor;
 pub use mamre_text::{Direction, Isolate, IsolateId, Kind, Paragraph, Section, SectionId};
 
 use crate::units::{Heading, Offset};
@@ -118,6 +119,23 @@ impl Buffer {
         let mut file = Vec::new();
         self.text.save(&mut file);
         file
+    }
+
+    /// A place in the text that stays put through every edit, move, merge
+    /// and undo (mamre's anchor): between the characters either side of
+    /// byte `at`, wherever they go. Let it go with [`Buffer::release`].
+    pub fn anchor(&mut self, at: usize) -> Option<Anchor> {
+        self.text.anchor(at).ok()
+    }
+
+    /// Where `anchor` is now, in bytes; `None` while the characters either
+    /// side of it are both deleted (an undo can bring them back).
+    pub fn position(&self, anchor: &Anchor) -> Option<usize> {
+        self.text.position(anchor)
+    }
+
+    pub fn release(&mut self, anchor: Anchor) {
+        self.text.release(anchor);
     }
 
     /// The text, to read.

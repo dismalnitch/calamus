@@ -24,7 +24,8 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::bidi::{self, Stretch};
-use crate::buffer::{Buffer, BufferError, Edge, Isolate, Unit};
+use crate::buffer::{Anchor, Buffer, BufferError, Edge, Isolate, Unit};
+use crate::ink::{self, DrawnStroke, Saved, Stroke};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
 pub use crate::display::{Affinity, Display, Line, Place, Rect, Stop, StopIndex};
 use crate::layout::Font;
@@ -42,7 +43,22 @@ pub struct Side {
     pub held: bool,
 }
 
+/// A stroke on the text: its points relative to its paragraph, which is
+/// held by two anchors, at its start and its end.
+struct Mark {
+    id: u64,
+    stroke: Stroke,
+    start: Anchor,
+    end: Anchor,
+    /// Whether the paragraph had text when the stroke was bound: then its
+    /// ends meeting means the text is gone.
+    had_text: bool,
+}
+
 pub struct Editor {
+    /// Strokes on the text (`ink`), oldest first, so newest on top.
+    marks: Vec<Mark>,
+    next_mark: u64,
     buffer: Buffer,
     /// The buffer's text, copied out at the last layout.
     flat: String,
@@ -152,6 +168,8 @@ impl Editor {
         width: i64,
     ) -> Self {
         Editor {
+            marks: Vec::new(),
+            next_mark: 1,
             buffer,
             flat: String::new(),
             utf16_of_byte: Vec::new(),
@@ -165,6 +183,119 @@ impl Editor {
             boundaries: Vec::new(),
             document: false,
         }
+    }
+
+    // Ink: marks on the text
+
+    /// Binds a stroke (its points down and right from the top-left of the
+    /// text) to the paragraph it was drawn on: the one with a line at its
+    /// middle, or the nearest. Returns its id; `None` with no points.
+    pub fn add_stroke(&mut self, stroke: Stroke) -> Option<u64> {
+        if stroke.points.is_empty() {
+            return None;
+        }
+        let (lo, hi) = stroke.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+        let (start, end, top) = self.paragraph_near((lo + hi) / 2.0)?;
+        let (a, b) = (self.buffer.anchor(start)?, self.buffer.anchor(end)?);
+        let id = self.next_mark;
+        self.next_mark += 1;
+        let points = stroke.points.iter().map(|p| ink::InkPoint { y: p.y - top as f64, ..*p }).collect();
+        self.marks.push(Mark { id, stroke: Stroke { points, ..stroke }, start: a, end: b, had_text: end > start });
+        Some(id)
+    }
+
+    /// Every stroke whose text is there, where its paragraph is now, oldest
+    /// first.
+    pub fn strokes(&self) -> Vec<DrawnStroke> {
+        self.marks
+            .iter()
+            .filter_map(|m| {
+                let start = self.mark_start(m)?;
+                let top = self.paragraph_top(start)? as f64;
+                let points = m.stroke.points.iter().map(|p| ink::InkPoint { y: p.y + top, ..*p }).collect();
+                Some(DrawnStroke { id: m.id, stroke: Stroke { points, ..m.stroke.clone() } })
+            })
+            .collect()
+    }
+
+    /// Takes a stroke off the text. `false` if there's none with `id`.
+    pub fn remove_stroke(&mut self, id: u64) -> bool {
+        let Some(i) = self.marks.iter().position(|m| m.id == id) else { return false };
+        let m = self.marks.remove(i);
+        self.buffer.release(m.start);
+        self.buffer.release(m.end);
+        true
+    }
+
+    /// The strokes as bytes, for the host to keep beside the history (until
+    /// mamre keeps them in the log: mamre#6). Strokes whose text is gone
+    /// aren't kept.
+    pub fn ink(&self) -> Vec<u8> {
+        let saved: Vec<Saved> = self
+            .marks
+            .iter()
+            .filter_map(|m| Some(Saved { id: m.id, start: self.mark_start(m)?, stroke: m.stroke.clone() }))
+            .collect();
+        ink::save(&saved)
+    }
+
+    /// Replaces the strokes with those in `bytes` ([`Editor::ink`]), each
+    /// bound again to the paragraph that starts where its did. `false`
+    /// (and no change) if the bytes aren't strokes.
+    pub fn set_ink(&mut self, bytes: &[u8]) -> bool {
+        let Some(saved) = ink::load(bytes) else { return false };
+        for m in std::mem::take(&mut self.marks) {
+            self.buffer.release(m.start);
+            self.buffer.release(m.end);
+        }
+        for s in saved {
+            let Some((start, end)) = self.paragraph_range(s.start.min(self.flat.len())) else { continue };
+            let (Some(a), Some(b)) = (self.buffer.anchor(start), self.buffer.anchor(end)) else { continue };
+            self.next_mark = self.next_mark.max(s.id + 1);
+            self.marks.push(Mark { id: s.id, stroke: s.stroke, start: a, end: b, had_text: end > start });
+        }
+        true
+    }
+
+    /// Where a mark's paragraph starts now; `None` while its text is gone.
+    fn mark_start(&self, m: &Mark) -> Option<usize> {
+        let (start, end) = (self.buffer.position(&m.start)?, self.buffer.position(&m.end)?);
+        (!m.had_text || start < end).then_some(start)
+    }
+
+    /// The paragraph with a line at `y` (scaled points down from the top),
+    /// or the nearest line's: its byte range, and its first line's top.
+    fn paragraph_near(&self, y: f64) -> Option<(usize, usize, i64)> {
+        let lines = self.display.lines();
+        let line = lines.iter().min_by_key(|l| {
+            let (top, bottom) = (l.top as f64, (l.top + l.height) as f64);
+            if y < top { (top - y) as i64 } else if y > bottom { (y - bottom) as i64 } else { 0 }
+        })?;
+        let (start, end) = self.paragraph_range(line.start)?;
+        Some((start, end, self.paragraph_top(start)?))
+    }
+
+    /// The byte range of the paragraph `at` is in, without its line break.
+    fn paragraph_range(&self, at: usize) -> Option<(usize, usize)> {
+        let lines = self.display.lines();
+        let i = lines.partition_point(|l| l.start <= at).checked_sub(1)?;
+        let p = lines[i].paragraph;
+        let first = lines.iter().position(|l| l.paragraph == p)?;
+        let start = lines[first].start;
+        let end = lines
+            .iter()
+            .find(|l| l.paragraph > p)
+            .map(|l| l.start.saturating_sub(1).max(start))
+            .unwrap_or(self.flat.len());
+        Some((start, end))
+    }
+
+    /// The top of the first line of the paragraph `at` is in.
+    fn paragraph_top(&self, at: usize) -> Option<i64> {
+        let lines = self.display.lines();
+        let i = lines.partition_point(|l| l.start <= at).checked_sub(1)?;
+        let p = lines[i].paragraph;
+        lines.iter().find(|l| l.paragraph == p).map(|l| l.top)
     }
 
     // pub fn measure() -> Measure {
