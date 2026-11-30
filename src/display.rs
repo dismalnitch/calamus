@@ -42,7 +42,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub use crate::caret::Affinity;
 use crate::bidi::{self, Stretch};
 use crate::buffer::{Isolate, Kind};
-use crate::layout::{Align, Font, Glyph, Run, Style, TextStyle, is_space, set_paragraph_bidi};
+use crate::layout::{Align, Font, Glyph, Run, Style, TextStyle, is_space, line_shift, set_paragraph_bidi};
 
 /// A rectangle in scaled points, from the top-left of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +137,8 @@ pub struct Display {
     height: i64,
     /// What each paragraph is, in order; plain past the end.
     kinds: Vec<Kind>,
+    /// How every paragraph's lines sit across the width.
+    align: Align,
     /// Whether the text opens with a break that isn't shown: the one a
     /// document starts with so its first paragraph can have a kind.
     opening_hidden: bool,
@@ -216,7 +218,18 @@ impl Display {
             height: 0,
             kinds: Vec::new(),
             opening_hidden: false,
+            align: Align::Ragged,
         }
+    }
+
+    /// How every paragraph's lines sit across the width, for the next
+    /// [`Display::set`]. Ragged (from the start) unless told.
+    pub fn set_align(&mut self, align: Align) {
+        self.align = align;
+    }
+
+    pub fn align(&self) -> Align {
+        self.align
     }
 
     /// What each paragraph is, for the next [`Display::set`]: headings
@@ -436,7 +449,7 @@ impl Display {
             };
             let paragraph_style = Style {
                 strut: style,
-                align: Align::Ragged,
+                align: self.align,
             };
             // Room above a heading, unless it opens the text.
             if kind.is_heading() && !lines.is_empty() {
@@ -487,7 +500,7 @@ impl Display {
                     line.text.start + text[line.text.start..line.text.end].trim_end_matches(is_space).len()
                 };
                 let (stops, visual, stretch) =
-                    line_stops(&on_line, drawn, &line.glyphs, &levels, base, self.width);
+                    line_stops(&on_line, drawn, &line.glyphs, &levels, base, self.width, self.align);
                 lines.push(Line {
                     top: top + line.top,
                     height: line.height,
@@ -595,6 +608,7 @@ fn line_stops(
     levels: &[u8],
     base: u8,
     width: i64,
+    align: Align,
 ) -> (Vec<Stop>, Vec<usize>, Vec<usize>) {
     let level_at = |b: usize| levels.get(b).copied().unwrap_or(base);
     let mut stops: Vec<Stop> = Vec::new();
@@ -670,8 +684,10 @@ fn line_stops(
     let tail_level = if drawn < levels.len() { tail_level } else { base };
     let rtl = tail_level % 2 == 1;
     if left > right {
-        // Nothing drawn at all: the line's start.
-        let x = if base % 2 == 1 { width } else { 0 };
+        // Nothing drawn at all: where an empty line sits (its start,
+        // unless it's centred or set against the end).
+        let as_ragged = if align == Align::Justified { Align::Ragged } else { align };
+        let x = line_shift(as_ragged, base % 2 == 1, width);
         (left, right) = (x, x);
     }
     // Only at the same level: English in a Hebrew phrase that ends an

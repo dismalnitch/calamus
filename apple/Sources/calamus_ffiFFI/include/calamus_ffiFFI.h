@@ -268,6 +268,11 @@ uint64_t uniffi_calamus_ffi_fn_constructor_calamuseditor_open(RustBuffer history
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_add_stroke(uint64_t ptr, RustBuffer points, double width, uint32_t color, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_ALIGN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_ALIGN
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_align(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BLOCKS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BLOCKS
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_blocks(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -391,6 +396,11 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_selection(uint64_t ptr, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SELECTION_RECTS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SELECTION_RECTS
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_selection_rects(uint64_t ptr, RustBuffer range, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_ALIGN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_ALIGN
+void uniffi_calamus_ffi_fn_method_calamuseditor_set_align(uint64_t ptr, RustBuffer align, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_CARET
@@ -770,6 +780,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_ALIGN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_ALIGN
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_align(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BLOCKS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BLOCKS
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_blocks(void
@@ -917,6 +933,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_selection(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SELECTION_RECTS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SELECTION_RECTS
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_selection_rects(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_ALIGN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_ALIGN
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_align(void
     
 );
 #endif

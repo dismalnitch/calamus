@@ -1037,6 +1037,19 @@ impl Editor {
         self.display.set_width(width, &self.flat, &self.buffer.isolates());
     }
 
+    /// How every paragraph's lines sit across the width (the whole text's,
+    /// not kept in it: the host keeps it).
+    pub fn set_align(&mut self, align: crate::layout::Align) {
+        if align != self.display.align() {
+            self.display.set_align(align);
+            self.layout();
+        }
+    }
+
+    pub fn align(&self) -> crate::layout::Align {
+        self.display.align()
+    }
+
     // UTF-16, for platforms that count in it
 
     /// The UTF-16 offset of byte `offset` (clamped, and moved back to the

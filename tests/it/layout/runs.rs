@@ -507,7 +507,8 @@ fn check(text: &str, runs: &[Run<'static>], p: &Paragraph, align: Align, width: 
         let forced = line_text.ends_with(is_line_end);
         let one_piece = linebreaks(trimmed).all(|(end, _)| end == trimmed.len());
         match align {
-            Align::Ragged => {
+            // Centred and end lines break as ragged ones do.
+            Align::Ragged | Align::Center | Align::End => {
                 assert_eq!(line.width, own.width);
                 assert!(line.width <= width || one_piece, "{line_text:?} is {} wide in {width}", line.width);
                 if !last && !forced {

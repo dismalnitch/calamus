@@ -177,6 +177,26 @@ pub enum Align {
     /// instead: each line as full as its spaces can shrink to hold, and a line
     /// that still doesn't fit sticks out.
     Justified,
+    /// Ragged, each line in the middle of the width.
+    Center,
+    /// Ragged, each line against the edge the paragraph reads toward: the
+    /// right in left-to-right text, the left in right-to-left.
+    End,
+}
+
+/// How far right a line's glyphs move from where they were placed (from the
+/// left edge), given its alignment, whether the paragraph runs right to
+/// left, and `slack`: the width left over (negative when the line is too
+/// long). Justified lines stay as their spaces set them.
+pub fn line_shift(align: Align, rtl: bool, slack: i64) -> i64 {
+    let fits = slack > 0;
+    match align {
+        Align::Justified => 0,
+        Align::Ragged => if rtl { slack } else { 0 },
+        Align::Center if fits => slack / 2,
+        Align::End if fits => if rtl { 0 } else { slack },
+        Align::Center | Align::End => if rtl { slack } else { 0 },
+    }
 }
 
 /// A font at a size, and how tall a line it asks for.
@@ -391,7 +411,7 @@ pub fn set_paragraph_bidi(
     let limit = if break_words { line_widths.iter().copied().min().unwrap_or(0) } else { 0 };
     let (items, spans, glyphs, parts) = itemize(text, runs, &ends, base, levels, keep_spaces, limit);
     let breaks = match style.align {
-        Align::Ragged => demerits::ragged(&items, line_widths),
+        Align::Ragged | Align::Center | Align::End => demerits::ragged(&items, line_widths),
         Align::Justified => match demerits::break_lines(&items, line_widths, &demerits::Params::default()) {
             Err(demerits::Error::Infeasible) => demerits::greedy(&items, line_widths),
             found => found,
@@ -945,10 +965,13 @@ fn set_lines(
         }
         // A paragraph that runs right to left starts at the right edge:
         // what doesn't fit (spaces hanging at its end, a word too long
-        // to break) runs out past the left one.
-        if base % 2 == 1 && style.align == Align::Ragged {
+        // to break) runs out past the left one. A centred line sits in the
+        // middle, and an end-aligned one against the far edge, while it
+        // fits; one that doesn't runs out as a ragged one would.
+        let shift = line_shift(style.align, base % 2 == 1, width - pen);
+        if shift != 0 {
             for g in &mut placed {
-                g.x += width - pen;
+                g.x += shift;
             }
         }
 
@@ -959,7 +982,7 @@ fn set_lines(
             height: above + below,
             baseline: top + above,
             width: pen,
-            ratio: if style.align == Align::Ragged { 0.0 } else { b.ratio },
+            ratio: if style.align == Align::Justified { b.ratio } else { 0.0 },
             glyphs: placed,
         });
         text_start = end;
