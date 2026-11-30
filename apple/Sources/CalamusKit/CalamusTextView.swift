@@ -307,8 +307,21 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     @objc private func inked(_ g: CalamusInkGesture) {
+        if g.state == .began { tool = CalamusPen.tool }
+        switch tool {
+        case .pen: pen(g)
+        case .eraser, .strokeEraser: erase(g)
+        case .lasso: lasso(g)
+        }
+    }
+
+    /// The tool the touch began with.
+    private var tool: CalamusInkTool = .pen
+
+    private func pen(_ g: CalamusInkGesture) {
         switch g.state {
         case .began:
+            clearInkSelection()
             drawing = []
             drawingSince = g.samples.first?.time ?? 0
             fallthrough
@@ -318,6 +331,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             CATransaction.setDisableActions(true)
             liveInk.strokeColor = CalamusInk.color(CalamusStyle.ink)
             liveInk.lineWidth = CalamusStyle.inkWidth
+            liveInk.lineDashPattern = nil
             liveInk.path = CalamusInk.path(stabiliseInk(points: drawing, radius: CalamusStyle.inkStability))
             CATransaction.commit()
         case .ended:
@@ -333,6 +347,198 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             drawing = []
             liveInk.path = nil
         }
+    }
+
+    // MARK: Erasers
+
+    /// Where the eraser has been, for its trail.
+    private var erasing: [CGPoint] = []
+    private var erased = false
+
+    private func erase(_ g: CalamusInkGesture) {
+        switch g.state {
+        case .began:
+            clearInkSelection()
+            erasing = []
+            erased = false
+            fallthrough
+        case .changed:
+            let fresh = g.take().map(\.at)
+            guard !fresh.isEmpty else { return }
+            let stretch = (erasing.last.map { [$0] } ?? []) + fresh
+            erasing += fresh
+            if eraseAlong(stretch) { erased = true }
+            showEraser()
+        case .ended:
+            let fresh = g.take().map(\.at)
+            if !fresh.isEmpty, eraseAlong((erasing.last.map { [$0] } ?? []) + fresh) { erased = true }
+            fallthrough
+        default:
+            if erased { keepInk() }
+            erasing = []
+            liveInk.path = nil
+            liveInk.lineDashPattern = nil
+        }
+    }
+
+    /// Erase along a stretch of the path; whether anything changed.
+    private func eraseAlong(_ path: [CGPoint]) -> Bool {
+        guard let editor, !path.isEmpty else { return false }
+        let whole: Bool
+        let radius: CGFloat
+        switch tool {
+        case .eraser(let width): (whole, radius) = (false, max(width, 2) / 2)
+        default: (whole, radius) = (true, 3)
+        }
+        // A stroke can be drawn in pieces (an underline across lines); its
+        // pieces share an id and go together.
+        var byId: [UInt64: [InkStroke]] = [:]
+        for s in strokes { byId[s.id, default: []].append(s) }
+        var changed = false
+        for (id, pieces) in byId {
+            guard pieces.contains(where: { CalamusInkCut.touches($0.points, width: $0.width, path: path, radius: radius) }) else { continue }
+            guard editor.removeStroke(id: id) else { continue }
+            changed = true
+            if whole { continue }
+            for piece in pieces {
+                for left in CalamusInkCut.cut(piece.points, width: piece.width, path: path, radius: radius) {
+                    _ = editor.addStroke(points: left, width: piece.width, color: piece.color)
+                }
+            }
+        }
+        if changed {
+            hasInk = true
+            reload()
+        }
+        return changed
+    }
+
+    private func showEraser() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        liveInk.lineDashPattern = nil
+        switch tool {
+        case .eraser(let width):
+            guard let p = erasing.last else { return }
+            let r = max(width, 2) / 2
+            liveInk.strokeColor = UIColor.secondaryLabel.cgColor
+            liveInk.lineWidth = 1
+            liveInk.path = CGPath(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2), transform: nil)
+        default:
+            // The stroke eraser's trail.
+            let path = CGMutablePath()
+            path.addLines(between: Array(erasing.suffix(40)))
+            liveInk.strokeColor = UIColor.secondaryLabel.withAlphaComponent(0.45).cgColor
+            liveInk.lineWidth = 6
+            liveInk.path = path
+        }
+    }
+
+    // MARK: Lasso
+
+    /// The strokes the lasso holds, by id, and where it was.
+    private var inkSelection: Set<UInt64> = []
+    private var lassoPath: [CGPoint] = []
+    private var lassoAt: CGPoint?
+    private let selectionBox = CAShapeLayer()
+    private lazy var inkMenu = CalamusInkMenu(self)
+
+    private func lasso(_ g: CalamusInkGesture) {
+        switch g.state {
+        case .began:
+            clearInkSelection()
+            lassoPath = []
+            fallthrough
+        case .changed:
+            lassoPath += g.take().map(\.at)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let path = CGMutablePath()
+            if let f = lassoPath.first { path.move(to: f); path.addLines(between: lassoPath); path.closeSubpath() }
+            liveInk.strokeColor = tintColor.cgColor
+            liveInk.lineWidth = 1.5
+            liveInk.lineDashPattern = [5, 4]
+            liveInk.path = path
+            CATransaction.commit()
+        case .ended:
+            lassoPath += g.take().map(\.at)
+            let lasso = lassoPath
+            if lasso.count > 2 {
+                inkSelection = Set(strokes.filter { CalamusInkCut.lassoed($0.points, by: lasso) }.map(\.id))
+                let box = lasso.dropFirst().reduce(CGRect(origin: lasso[0], size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+                lassoAt = CGPoint(x: box.midX, y: box.midY)
+                CalamusPen.lassoUsed? { [weak self] clips in self?.pasteInk(clips) }
+                showInkSelection()
+            }
+            fallthrough
+        default:
+            lassoPath = []
+            liveInk.path = nil
+            liveInk.lineDashPattern = nil
+        }
+    }
+
+    private var selectedStrokes: [InkStroke] { strokes.filter { inkSelection.contains($0.id) } }
+
+    private func showInkSelection() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let pts = selectedStrokes.flatMap(\.points)
+        guard let box = CalamusInkCut.bounds(pts)?.insetBy(dx: -8, dy: -8) else { selectionBox.path = nil; return }
+        if selectionBox.superlayer == nil {
+            selectionBox.fillColor = tintColor.withAlphaComponent(0.05).cgColor
+            selectionBox.strokeColor = tintColor.cgColor
+            selectionBox.lineWidth = 1.5
+            selectionBox.lineDashPattern = [6, 4]
+            layer.addSublayer(selectionBox)
+        }
+        selectionBox.path = CGPath(roundedRect: box, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        inkMenu.show(at: CGPoint(x: box.midX, y: box.minY), around: box)
+    }
+
+    func clearInkSelection() {
+        inkSelection = []
+        selectionBox.path = nil
+    }
+
+    func copyInk() {
+        let clips = selectedStrokes.map { CalamusInkClip(points: $0.points, width: $0.width, color: $0.color) }
+        if !clips.isEmpty { CalamusPen.copy?(clips) }
+    }
+
+    func deleteInk() {
+        guard let editor, !inkSelection.isEmpty else { return }
+        for id in inkSelection { _ = editor.removeStroke(id: id) }
+        clearInkSelection()
+        hasInk = true
+        reload()
+        keepInk()
+    }
+
+    func cutInk() {
+        copyInk()
+        deleteInk()
+    }
+
+    /// Paste strokes where the lasso was, keeping their shape.
+    func pasteInk(_ clips: [CalamusInkClip]) {
+        guard let editor, let box = CalamusInkCut.bounds(clips.flatMap(\.points)) else { return }
+        let at = lassoAt ?? CGPoint(x: box.midX, y: box.midY)
+        let dx = at.x - box.midX + 12, dy = at.y - box.midY + 12
+        var added: Set<UInt64> = []
+        for c in clips {
+            let pts = c.points.map { InkPoint(x: $0.x + dx, y: $0.y + dy, pressure: $0.pressure, time: $0.time) }
+            if let id = editor.addStroke(points: pts, width: c.width, color: c.color) { added.insert(id) }
+        }
+        guard !added.isEmpty else { return }
+        lassoAt = CGPoint(x: at.x + 12, y: at.y + 12)
+        hasInk = true
+        reload()
+        keepInk()
+        inkSelection = added
+        showInkSelection()
     }
 
     /// Whether this block has had ink: then every change to the text saves
@@ -1112,4 +1318,36 @@ public struct CalamusField: UIViewRepresentable {
         return CGSize(width: width, height: uiView.height(forWidth: width))
     }
 }
+/// Copy, Cut and Delete over strokes the lasso holds.
+@MainActor
+final class CalamusInkMenu: NSObject, UIEditMenuInteractionDelegate {
+    private weak var view: CalamusTextView?
+    private lazy var interaction = UIEditMenuInteraction(delegate: self)
+    private var around: CGRect = .null
+
+    init(_ view: CalamusTextView) {
+        self.view = view
+        super.init()
+        view.addInteraction(interaction)
+    }
+
+    func show(at point: CGPoint, around box: CGRect) {
+        around = box
+        interaction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        UIMenu(children: [
+            UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.view?.copyInk() },
+            UIAction(title: "Cut", image: UIImage(systemName: "scissors")) { [weak self] _ in self?.view?.cutInk() },
+            UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.view?.deleteInk() },
+        ])
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+        around
+    }
+}
+
 #endif
