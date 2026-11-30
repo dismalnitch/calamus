@@ -25,6 +25,11 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     private var synced: String
 
     var placeholder = "" { didSet { needsDisplay = true } }
+    /// How every paragraph's lines sit across the width: one setting for
+    /// the whole text, kept by the host.
+    var align: EditAlign = .start {
+        didSet { if align != oldValue { change { $0.setAlign(align: align) } } }
+    }
     /// The text changed here (typing, deleting, composing).
     var onTextChange: ((String) -> Void)?
     /// And with it the editor's history, to keep beside the text.
@@ -784,12 +789,14 @@ public struct CalamusField: NSViewRepresentable {
     var document = false
     var kinds: [EditKind] = []
     var handle: DocumentHandle?
+    /// How the lines sit across the width, the whole text's.
+    var align: EditAlign = .start
 
     public init(
         text: Binding<String>, editing: Binding<Bool>, focus: Binding<Bool>, placeholder: String = "",
         history: (() -> Data?)? = nil, writer: String = "calamus", onHistory: ((Data) -> Void)? = nil,
         caret: Int? = nil, onReturn: ((_ head: String, _ tail: String) -> Void)? = nil, onJoin: (() -> Bool)? = nil,
-        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil,
+        document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil, align: EditAlign = .start,
         ink: (() -> Data?)? = nil, onInk: ((Data) -> Void)? = nil
     ) {
         _text = text
@@ -807,6 +814,7 @@ public struct CalamusField: NSViewRepresentable {
         self.document = document
         self.kinds = kinds
         self.handle = handle
+        self.align = align
     }
 
     // The view is handed over as a plain NSView, so CalamusTextView (and the
@@ -822,6 +830,7 @@ public struct CalamusField: NSViewRepresentable {
     public func updateNSView(_ view: NSView, context: Context) {
         guard let view = view as? CalamusTextView else { return }
         view.placeholder = placeholder
+        view.align = align
         view.onTextChange = { text = $0 }
         view.onHistoryChange = onHistory
         view.onFocusChange = { editing = $0 }

@@ -679,6 +679,8 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      */
     func addStroke(points: [InkPoint], width: Double, color: UInt32)  -> UInt64?
     
+    func align()  -> EditAlign
+    
     /**
      * The document's paragraphs as set, in order.
      */
@@ -825,6 +827,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * that ends where a line does stays on that line.
      */
     func selectionRects(range: EditRange)  -> [EditRect]
+    
+    /**
+     * How every paragraph's lines sit across the width. The host keeps
+     * it; it isn't part of the text.
+     */
+    func setAlign(align: EditAlign) 
     
     /**
      * Put the cursor at `at`, selecting nothing.
@@ -1049,6 +1057,15 @@ open func addStroke(points: [InkPoint], width: Double, color: UInt32) -> UInt64?
         FfiConverterSequenceTypeInkPoint.lower(points),
         FfiConverterDouble.lower(width),
         FfiConverterUInt32.lower(color),uniffiCallStatus
+    )
+})
+}
+    
+open func align() -> EditAlign  {
+    return try!  FfiConverterTypeEditAlign_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_align(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1391,6 +1408,19 @@ open func selectionRects(range: EditRange) -> [EditRect]  {
         FfiConverterTypeEditRange_lower(range),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * How every paragraph's lines sit across the width. The host keeps
+     * it; it isn't part of the text.
+     */
+open func setAlign(align: EditAlign)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_align(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeEditAlign_lower(align),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2537,6 +2567,91 @@ public func FfiConverterTypeEditAffinity_lower(_ value: EditAffinity) -> RustBuf
 
 
 /**
+ * How the lines of a text sit across its width. Start and end follow the
+ * way each paragraph reads (left and right in English, the other way round
+ * in Hebrew).
+ */
+
+public enum EditAlign: Equatable, Hashable {
+    
+    case start
+    case center
+    case end
+    case justified
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EditAlign: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditAlign: FfiConverterRustBuffer {
+    typealias SwiftType = EditAlign
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditAlign {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .start
+        
+        case 2: return .center
+        
+        case 3: return .end
+        
+        case 4: return .justified
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EditAlign, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .start:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .center:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .end:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .justified:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditAlign_lift(_ buf: RustBuffer) throws -> EditAlign {
+    return try FfiConverterTypeEditAlign.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditAlign_lower(_ value: EditAlign) -> RustBuffer {
+    return FfiConverterTypeEditAlign.lower(value)
+}
+
+
+
+/**
  * Which side of a unit: where it starts, or just past where it ends.
  */
 
@@ -3358,6 +3473,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke() != 35040) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_align() != 54952) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_blocks() != 45005) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3431,6 +3549,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_selection_rects() != 12995) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_align() != 4285) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_caret() != 13404) {

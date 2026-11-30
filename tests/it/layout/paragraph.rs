@@ -415,7 +415,8 @@ fn check(text: &str, p: &Paragraph, align: Align, width: i64) {
         let last = k + 1 == lines.len();
         let one_piece = !breakable(trimmed);
         match align {
-            Align::Ragged => {
+            // Centred and end lines break as ragged ones do.
+            Align::Ragged | Align::Center | Align::End => {
                 assert_eq!(line.ratio, 0.0);
                 // A line is set at its natural width, which fits unless the
                 // line couldn't break any sooner.
@@ -538,4 +539,47 @@ fn breaks_are_only_where_unicode_allows() {
     assert_eq!(first_piece("take up"), 5);
     assert_eq!(first_piece("well-known"), 5);
     assert!(matches!(linebreaks("a").last(), Some((1, BreakOpportunity::Mandatory))));
+}
+
+// ---------------------------------------------------------------------------
+// Centred and end-aligned lines
+
+/// Where a line's first glyph is drawn, from the left edge.
+fn first_x(p: &Paragraph, line: usize) -> i64 {
+    p.lines[line].glyphs.iter().map(|g| g.x).min().expect("glyphs")
+}
+
+#[test]
+fn centred_and_end_lines_break_as_ragged_ones_do() {
+    let text = "The scribe pressed each wedge into the wet clay with a cut reed.";
+    let width = 120 * PT;
+    let ragged = set(text, Align::Ragged, width);
+    for align in [Align::Center, Align::End] {
+        let p = set(text, align, width);
+        assert_eq!(texts(text, &p), texts(text, &ragged), "{align:?}");
+        for (a, b) in p.lines.iter().zip(&ragged.lines) {
+            assert_eq!(a.width, b.width, "set at their natural width");
+            assert_eq!(a.ratio, 0.0);
+        }
+    }
+}
+
+#[test]
+fn a_centred_line_sits_in_the_middle_and_an_end_line_at_the_right() {
+    let text = "Clay";
+    let width = 200 * PT;
+    let w = natural(text);
+    assert_eq!(first_x(&set(text, Align::Ragged, width), 0), 0);
+    assert_eq!(first_x(&set(text, Align::Center, width), 0), (width - w) / 2);
+    assert_eq!(first_x(&set(text, Align::End, width), 0), width - w);
+}
+
+#[test]
+fn a_line_too_long_to_centre_starts_at_its_start() {
+    // One word wider than the line: it can't break, so it runs out the end.
+    let text = "Antidisestablishmentarianism";
+    let width = 20 * PT;
+    for align in [Align::Center, Align::End] {
+        assert_eq!(first_x(&set(text, align, width), 0), 0, "{align:?}");
+    }
 }

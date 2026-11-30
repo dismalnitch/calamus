@@ -197,6 +197,41 @@ impl From<EditKind> for calamus::editor::Kind {
     }
 }
 
+/// How the lines of a text sit across its width. Start and end follow the
+/// way each paragraph reads (left and right in English, the other way round
+/// in Hebrew).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum EditAlign {
+    Start,
+    Center,
+    End,
+    Justified,
+}
+
+impl From<calamus::layout::Align> for EditAlign {
+    fn from(a: calamus::layout::Align) -> Self {
+        use calamus::layout::Align;
+        match a {
+            Align::Ragged => EditAlign::Start,
+            Align::Center => EditAlign::Center,
+            Align::End => EditAlign::End,
+            Align::Justified => EditAlign::Justified,
+        }
+    }
+}
+
+impl From<EditAlign> for calamus::layout::Align {
+    fn from(a: EditAlign) -> Self {
+        use calamus::layout::Align;
+        match a {
+            EditAlign::Start => Align::Ragged,
+            EditAlign::Center => Align::Center,
+            EditAlign::End => Align::End,
+            EditAlign::Justified => Align::Justified,
+        }
+    }
+}
+
 /// A paragraph of a document as set: what it is and where on the page.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct EditBlock {
@@ -723,6 +758,16 @@ impl CalamusEditor {
     /// Set the text again `width` points wide.
     pub fn set_width(&self, width: f64) {
         self.editor().set_width(sp(width));
+    }
+
+    /// How every paragraph's lines sit across the width. The host keeps
+    /// it; it isn't part of the text.
+    pub fn set_align(&self, align: EditAlign) {
+        self.editor().set_align(align.into());
+    }
+
+    pub fn align(&self) -> EditAlign {
+        self.editor().align().into()
     }
 
     // Ink: marks on the text
