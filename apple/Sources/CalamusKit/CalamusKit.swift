@@ -52,6 +52,20 @@ public enum CalamusStyle {
     /// for a bar beside the lines. Touches there belong to the text view, so
     /// keep it clear of whatever sits beside the text.
     public static var inkMargin: Double = 24
+    /// How ink kept in a colour shows now, as 0xRRGGBBAA: a host whose
+    /// pages turn dark at night turns ink with them, so ink written by day
+    /// still reads at night. Stored colours never change. After changing
+    /// what this does, call `inkShownChanged()`.
+    public static var inkShown: (UInt32) -> UInt32 = { $0 }
+
+    /// Posted by `inkShownChanged()`: every text view draws its ink again.
+    public static let inkShownNotification = Notification.Name("CalamusStyle.inkShown")
+
+    /// Redraws ink on every text view, after `inkShown` turns colours a
+    /// different way (the host's pages went dark, or light).
+    public static func inkShownChanged() {
+        NotificationCenter.default.post(name: inkShownNotification, object: nil)
+    }
 }
 
 /// Ink on the text, drawn the same way on every platform: a smooth path
@@ -93,6 +107,8 @@ enum CalamusInk {
             super.init()
             layer.delegate = self
             layer.needsDisplayOnBoundsChange = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(redraw), name: CalamusStyle.inkShownNotification, object: nil)
         }
 
         /// Fits the layer to a view's bounds, plus the margin.
@@ -108,6 +124,10 @@ enum CalamusInk {
         }
 
         func action(for layer: CALayer, forKey event: String) -> CAAction? { NSNull() }
+
+        @objc func redraw() {
+            layer.setNeedsDisplay()
+        }
     }
 
     /// Every stroke, oldest first so the newest is on top.
@@ -117,7 +137,7 @@ enum CalamusInk {
         ctx.setLineJoin(.round)
         for s in strokes {
             ctx.addPath(path(s.points))
-            ctx.setStrokeColor(color(s.color))
+            ctx.setStrokeColor(color(CalamusStyle.inkShown(s.color)))
             ctx.setLineWidth(s.width)
             ctx.strokePath()
         }

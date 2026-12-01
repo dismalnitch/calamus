@@ -115,6 +115,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         }
         editor?.setStaysPut(on: CalamusSettings.cursorStaysPut.isOn)
         NotificationCenter.default.addObserver(
+            self, selector: #selector(inkShownChanged), name: CalamusStyle.inkShownNotification, object: nil)
+        NotificationCenter.default.addObserver(
             self, selector: #selector(staysPutChanged), name: UserDefaults.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(keyboardChanged),
@@ -216,6 +218,15 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         editor.setText(text: text)
         anchor = nil
         reload()
+    }
+
+    @objc private func inkShownChanged() {
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     /// How tall the text is set `width` wide.

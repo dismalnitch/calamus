@@ -344,7 +344,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             drawing += g.take().map { InkPoint(x: $0.at.x, y: $0.at.y, pressure: $0.pressure, time: Float($0.time - drawingSince)) }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            liveInk.strokeColor = CalamusInk.color(CalamusStyle.ink)
+            liveInk.strokeColor = CalamusInk.color(CalamusStyle.inkShown(CalamusStyle.ink))
             liveInk.lineWidth = CalamusStyle.inkWidth
             liveInk.lineDashPattern = nil
             liveInk.path = CalamusInk.path(stabiliseInk(points: drawing, radius: CalamusStyle.inkStability))
@@ -913,6 +913,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         addGestureRecognizer(inkDrag)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CalamusTextView, _) in
             view.setNeedsDisplay()
+            view.inkLayer.redraw()
         }
         addGestureRecognizer(inkGesture)
         routeTouches()
@@ -976,13 +977,17 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         return max(CGFloat(editor.height()), inkBottom)
     }
 
-    /// How far down the ink goes, with room for a touch on it: the view is
+    /// How far down the ink goes, and a generous line more: the view is
     /// at least this tall, so ink drawn below the last line is still on
-    /// the page and can be picked.
+    /// the page and can be picked, and there's always room to write under
+    /// the lowest stroke.
     private var inkBottom: CGFloat {
         let bottom = strokes.flatMap(\.points).map { CGFloat($0.y) }.max()
-        return bottom.map { $0 + Self.inkReach } ?? 0
+        return bottom.map { $0 + max(Self.inkReach, lineHeight * Self.roomBelowInk) } ?? 0
     }
+
+    /// The room left under the lowest stroke, in lines.
+    static let roomBelowInk: CGFloat = 1.5
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric, height: max(CGFloat(editor?.height() ?? Double(lineHeight)), inkBottom))
