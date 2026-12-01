@@ -499,31 +499,151 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     private var selectedStrokes: [InkStroke] { strokes.filter { inkSelection.contains($0.id) } }
 
-    private func showInkSelection() {
+    /// The box round the picked strokes, where it's drawn: drag inside it
+    /// to move them, by a corner to resize them.
+    private var inkBox: CGRect? {
+        CalamusInkCut.bounds(selectedStrokes.flatMap(\.points))?.insetBy(dx: -8, dy: -8)
+    }
+
+    private func showInkSelection(menu: Bool = true) {
+        guard let box = inkBox else { drawInkBox(nil); return }
+        drawInkBox(box)
+        if menu { inkMenu.show(at: CGPoint(x: box.midX, y: box.minY), around: box) }
+    }
+
+    /// The box and its corner handles.
+    private func drawInkBox(_ box: CGRect?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let pts = selectedStrokes.flatMap(\.points)
-        guard let box = CalamusInkCut.bounds(pts)?.insetBy(dx: -8, dy: -8) else { selectionBox.path = nil; return }
         if selectionBox.superlayer == nil {
             selectionBox.fillColor = tintColor.withAlphaComponent(0.05).cgColor
             selectionBox.strokeColor = tintColor.cgColor
             selectionBox.lineWidth = 1.5
             selectionBox.lineDashPattern = [6, 4]
             layer.addSublayer(selectionBox)
+            handles.fillColor = UIColor.systemBackground.cgColor
+            handles.strokeColor = tintColor.cgColor
+            handles.lineWidth = 1.5
+            layer.addSublayer(handles)
+        }
+        guard let box else {
+            selectionBox.path = nil
+            handles.path = nil
+            return
         }
         selectionBox.path = CGPath(roundedRect: box, cornerWidth: 6, cornerHeight: 6, transform: nil)
-        inkMenu.show(at: CGPoint(x: box.midX, y: box.minY), around: box)
+        let dots = CGMutablePath()
+        for c in Self.corners(of: box) {
+            dots.addEllipse(in: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10))
+        }
+        handles.path = dots
+    }
+
+    private let handles = CAShapeLayer()
+
+    private static func corners(of box: CGRect) -> [CGPoint] {
+        [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY),
+         CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
     }
 
     func clearInkSelection() {
         inkSelection = []
-        selectionBox.path = nil
+        drawInkBox(nil)
     }
 
-    func copyInk() {
-        let clips = selectedStrokes.map { CalamusInkClip(points: $0.points, width: $0.width, color: $0.color) }
-        if !clips.isEmpty { CalamusPen.copy?(clips) }
+    // MARK: Moving and resizing picked ink
+
+    private lazy var inkDrag = UIPanGestureRecognizer(target: self, action: #selector(dragInk(_:)))
+    /// What a drag on picked ink is doing: moving it, or resizing it by the
+    /// corner (index into `corners(of:)`) it took hold of.
+    private enum InkHold { case move, corner(Int) }
+    private var inkHold: InkHold?
+    private var dragBox: CGRect = .null
+    /// Where the finger came down for a drag: the drag goes from there, not
+    /// from where the pan was recognized, so the ink stays under the finger.
+    private var dragFrom: CGPoint?
+    /// How far from a corner a finger still takes hold of it.
+    static let handleReach: CGFloat = 22
+
+    /// Where a touch takes hold of the picked ink, if it does.
+    private func holdAt(_ p: CGPoint) -> InkHold? {
+        guard let box = inkBox else { return nil }
+        if let i = Self.corners(of: box).firstIndex(where: { hypot($0.x - p.x, $0.y - p.y) <= Self.handleReach }) {
+            return .corner(i)
+        }
+        return box.contains(p) ? .move : nil
+    }
+
+    /// The picked strokes' points as the drag has them now.
+    private func dragged(_ g: UIPanGestureRecognizer) -> (CGAffineTransform, CGRect) {
+        let now = g.location(in: self)
+        let from = dragFrom ?? now
+        let t = CGPoint(x: now.x - from.x, y: now.y - from.y)
+        switch inkHold {
+        case .corner(let i):
+            let corners = Self.corners(of: dragBox)
+            let fixed = corners[3 - i], held = corners[i]
+            let moved = CGPoint(x: held.x + t.x, y: held.y + t.y)
+            let sx = max(0.1, (moved.x - fixed.x) / (held.x - fixed.x))
+            let sy = max(0.1, (moved.y - fixed.y) / (held.y - fixed.y))
+            let m = CGAffineTransform(translationX: fixed.x, y: fixed.y).scaledBy(x: sx, y: sy).translatedBy(x: -fixed.x, y: -fixed.y)
+            return (m, dragBox.applying(m))
+        default:
+            let m = CGAffineTransform(translationX: t.x, y: t.y)
+            return (m, dragBox.applying(m))
+        }
+    }
+
+    private static func moved(_ s: InkStroke, by m: CGAffineTransform) -> InkStroke {
+        var out = s
+        out.points = s.points.map { p in
+            let q = CGPoint(x: p.x, y: p.y).applying(m)
+            return InkPoint(x: q.x, y: q.y, pressure: p.pressure, time: p.time)
+        }
+        return out
+    }
+
+    @objc private func dragInk(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            dragBox = inkBox ?? .null
+            UIMenuController.shared.hideMenu()
+        case .changed:
+            let (m, box) = dragged(g)
+            // The picked strokes follow the finger; the rest stay.
+            inkLayer.strokes = strokes.map { inkSelection.contains($0.id) ? Self.moved($0, by: m) : $0 }
+            drawInkBox(box)
+        case .ended:
+            let (m, _) = dragged(g)
+            placeInk(m)
+            inkHold = nil
+        default:
+            inkHold = nil
+            reload()
+            showInkSelection(menu: false)
+        }
+    }
+
+    /// Puts the picked strokes where the drag left them, as one step: each
+    /// is read again where it is now, so an underline dragged under other
+    /// words underlines those.
+    private func placeInk(_ m: CGAffineTransform) {
+        guard let editor, !m.isIdentity else { reload(); showInkSelection(menu: false); return }
+        let picked = selectedStrokes
+        editor.beginStep(code: "ink.move")
+        for id in Set(picked.map(\.id)) { _ = editor.removeStroke(id: id) }
+        var placed: Set<UInt64> = []
+        for s in picked {
+            let s = Self.moved(s, by: m)
+            if let id = editor.addStroke(points: s.points, width: s.width, color: s.color) { placed.insert(id) }
+        }
+        editor.endStep()
+        hasInk = true
+        reload()
+        inkChanged()
+        inkSelection = placed
+        showInkSelection(menu: false)
     }
 
     func deleteInk() {
@@ -535,11 +655,6 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         hasInk = true
         reload()
         inkChanged()
-    }
-
-    func cutInk() {
-        copyInk()
-        deleteInk()
     }
 
     /// Paste strokes where the lasso was, keeping their shape.
@@ -786,6 +901,16 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         inkTap.delegate = self
         addGestureRecognizer(inkTap)
         focusTap.require(toFail: inkTap)
+        // A double tap on ink selects the word beneath it, as on any text;
+        // a single tap waits to see it isn't one.
+        inkDoubleTap.numberOfTapsRequired = 2
+        inkDoubleTap.delegate = self
+        addGestureRecognizer(inkDoubleTap)
+        inkTap.require(toFail: inkDoubleTap)
+        // Picked ink is dragged to move it, by a corner to resize it.
+        inkDrag.maximumNumberOfTouches = 1
+        inkDrag.delegate = self
+        addGestureRecognizer(inkDrag)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CalamusTextView, _) in
             view.setNeedsDisplay()
         }
@@ -848,11 +973,19 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     func height(forWidth width: CGFloat) -> CGFloat {
         guard let editor else { return lineHeight }
         editor.setWidth(width: Double(width))
-        return CGFloat(editor.height())
+        return max(CGFloat(editor.height()), inkBottom)
+    }
+
+    /// How far down the ink goes, with room for a touch on it: the view is
+    /// at least this tall, so ink drawn below the last line is still on
+    /// the page and can be picked.
+    private var inkBottom: CGFloat {
+        let bottom = strokes.flatMap(\.points).map { CGFloat($0.y) }.max()
+        return bottom.map { $0 + Self.inkReach } ?? 0
     }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(editor?.height() ?? Double(lineHeight)))
+        CGSize(width: UIView.noIntrinsicMetric, height: max(CGFloat(editor?.height() ?? Double(lineHeight)), inkBottom))
     }
 
     override func layoutSubviews() {
@@ -865,7 +998,11 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// Ink can start in the margin beside the text (a bar beside some
     /// lines), so the view takes touches a little past its sides.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: -CalamusStyle.inkMargin, dy: 0).contains(point)
+        if bounds.insetBy(dx: -CalamusStyle.inkMargin, dy: 0).contains(point) { return true }
+        // Ink drawn past the text (an underline under its last line, say)
+        // still takes a touch on it, and picked ink's box and handles do.
+        if let box = inkBox, box.insetBy(dx: -Self.handleReach, dy: -Self.handleReach).contains(point) { return true }
+        return CalamusInkCut.hit(strokes, at: point, reach: Self.inkReach) != nil
     }
 
     // MARK: Focus
@@ -910,6 +1047,23 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     private lazy var focusTap = UITapGestureRecognizer(target: self, action: #selector(focus(_:)))
     private lazy var inkTap = UITapGestureRecognizer(target: self, action: #selector(pickInk(_:)))
+    private lazy var inkDoubleTap = UITapGestureRecognizer(target: self, action: #selector(wordUnderInk(_:)))
+
+    /// A double tap on ink: the word beneath is selected, as if the ink
+    /// weren't there.
+    @objc private func wordUnderInk(_ tap: UITapGestureRecognizer) {
+        tapOnInk = false
+        clearInkSelection()
+        guard let editor, let p = closestPosition(to: tap.location(in: self)) else { return }
+        becomeFirstResponder()
+        let at = UInt32(offset(p))
+        let word = editor.unitRangeAt(offset: at, unit: .word) ?? EditRange(start: at, end: at)
+        inputDelegate?.selectionWillChange(self)
+        editor.setSelection(range: word)
+        reload()
+        selectionChanged()
+        inputDelegate?.selectionDidChange(self)
+    }
 
     /// How far from a stroke a finger's tap still lands on it.
     static let inkReach: CGFloat = 10
@@ -920,16 +1074,19 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     private var tapOnInk = false
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if g === inkDrag { dragFrom = touch.location(in: self) }
         if g === inkTap {
             tapOnInk = CalamusInkCut.hit(strokes, at: touch.location(in: self), reach: Self.inkReach) != nil
+            // Only as long as a tap takes: held longer, it's the text's
+            // (a long press selects what's beneath the ink).
             if tapOnInk {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.tapOnInk = false }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.tapOnInk = false }
             }
         }
         return true
     }
 
-    /// A tap on a stroke: it alone is picked, for Copy, Cut and Delete.
+    /// A tap on a stroke: it alone is picked, to move, resize or delete.
     @objc private func pickInk(_ tap: UITapGestureRecognizer) {
         DispatchQueue.main.async { [weak self] in self?.tapOnInk = false }
         guard let id = CalamusInkCut.hit(strokes, at: tap.location(in: self), reach: Self.inkReach) else { return }
@@ -942,20 +1099,42 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// ink's; one anywhere else lets go of picked ink.
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         if g === inkTap {
-            let onInk = CalamusInkCut.hit(strokes, at: g.location(in: self), reach: Self.inkReach) != nil
-            if !onInk, !inkSelection.isEmpty { clearInkSelection() }
+            let p = g.location(in: self)
+            let onInk = CalamusInkCut.hit(strokes, at: p, reach: Self.inkReach) != nil
+            if !onInk, !inkSelection.isEmpty, holdAt(p) == nil { clearInkSelection() }
             return onInk
+        }
+        if g === inkDoubleTap {
+            return CalamusInkCut.hit(strokes, at: g.location(in: self), reach: Self.inkReach) != nil
+        }
+        if g === inkDrag {
+            // Where the drag started, not where it's got to.
+            inkHold = holdAt(dragFrom ?? g.location(in: self))
+            return inkHold != nil
         }
         if g === focusTap { return !isFirstResponder }
         return super.gestureRecognizerShouldBegin(g)
     }
 
     /// The text's taps wait to see whether a tap was on ink.
+    /// The text's single taps wait to see whether a tap was on ink (a
+    /// long press over ink is the text's); scrolling and the text's own
+    /// drags wait to see whether a drag took hold of picked ink.
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        g === inkTap && other.view === self && other !== inkGesture && (other is UITapGestureRecognizer || other is UILongPressGestureRecognizer)
+        if g === inkTap {
+            return other.view === self && other !== inkGesture && other !== inkDoubleTap
+                && (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 1
+        }
+        if g === inkDrag {
+            return other is UIPanGestureRecognizer && other !== inkGesture
+        }
+        return false
     }
 
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        // A drag on picked ink is the ink's alone.
+        g !== inkDrag && other !== inkDrag
+    }
 
     /// The system's cursor and selection drawing, which UITextInteraction
     /// brings along.
@@ -1049,11 +1228,11 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     // MARK: Changes
 
     private func reload() {
-        let before = lines.last.map { $0.top + $0.height }
+        let before = (lines.last.map { $0.top + $0.height }, inkBottom)
         lines = editor?.lines() ?? []
         strokes = editor?.strokes() ?? []
         inkLayer.strokes = strokes
-        if before != lines.last.map({ $0.top + $0.height }) { invalidateIntrinsicContentSize() }
+        if before != (lines.last.map({ $0.top + $0.height }), inkBottom) { invalidateIntrinsicContentSize() }
         showSide()
         setNeedsDisplay()
     }
@@ -1172,6 +1351,64 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         change { editor in
             editor.replace(range: editor.marked() ?? editor.selection(), text: text)
         }
+    }
+
+    // MARK: Cut, Copy, Paste: what the edit menu and Command-X, C and V do
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        guard let editor else { return false }
+        let s = editor.selection()
+        switch action {
+        case #selector(UIResponderStandardEditActions.copy(_:)), #selector(UIResponderStandardEditActions.cut(_:)):
+            return s.start != s.end
+        case #selector(UIResponderStandardEditActions.paste(_:)):
+            return UIPasteboard.general.hasStrings
+        case #selector(UIResponderStandardEditActions.selectAll(_:)):
+            return editor.length() > 0 && !(s.start == 0 && s.end == editor.length())
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    /// The selected text, on the pasteboard.
+    override func copy(_ sender: Any?) {
+        guard let editor else { return }
+        let s = editor.selection()
+        guard s.start != s.end else { return }
+        UIPasteboard.general.string = editor.textIn(range: s)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let editor else { return }
+        let s = editor.selection()
+        guard s.start != s.end else { return }
+        UIPasteboard.general.string = editor.textIn(range: s)
+        inputDelegate?.selectionWillChange(self)
+        change { $0.replace(range: s, text: "") }
+        inputDelegate?.selectionDidChange(self)
+    }
+
+    /// The pasteboard's text, in place of the selection: a step of its own.
+    override func paste(_ sender: Any?) {
+        guard let text = UIPasteboard.general.string, !text.isEmpty, let editor else { return }
+        // A paste is a step of its own, not part of the typing round it.
+        editor.endStep()
+        inputDelegate?.selectionWillChange(self)
+        change { editor in
+            editor.replace(range: editor.marked() ?? editor.selection(), text: text)
+        }
+        inputDelegate?.selectionDidChange(self)
+        editor.endStep()
+        reportBlocks()
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let editor else { return }
+        inputDelegate?.selectionWillChange(self)
+        editor.setSelection(range: EditRange(start: 0, end: editor.length()))
+        reload()
+        selectionChanged()
+        inputDelegate?.selectionDidChange(self)
     }
 
     func deleteBackward() {
@@ -1535,7 +1772,7 @@ final class CalamusUndo: UndoManager {
     }
 }
 
-/// Copy, Cut and Delete over strokes the lasso holds.
+/// Delete, over strokes picked (by a tap or the lasso).
 @MainActor
 final class CalamusInkMenu: NSObject, UIEditMenuInteractionDelegate {
     private weak var view: CalamusTextView?
@@ -1556,8 +1793,6 @@ final class CalamusInkMenu: NSObject, UIEditMenuInteractionDelegate {
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
         UIMenu(children: [
-            UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.view?.copyInk() },
-            UIAction(title: "Cut", image: UIImage(systemName: "scissors")) { [weak self] _ in self?.view?.cutInk() },
             UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.view?.deleteInk() },
         ])
     }

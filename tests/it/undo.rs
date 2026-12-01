@@ -223,3 +223,45 @@ fn a_stroke_on_an_empty_text_stays_and_undoes() {
     assert!(e.redo());
     assert_eq!(e.strokes()[0].id, id);
 }
+
+#[test]
+fn a_moved_stroke_goes_back_on_undo() {
+    // What dragging picked ink does: take it off and put it back moved,
+    // as one step.
+    let mut e = editor("one\ntwo\nthree");
+    let id = e.add_stroke(stroke_on_line(&e, 0)).unwrap();
+    let before = e.strokes();
+    let mut moved = before[0].stroke.clone();
+    for p in &mut moved.points {
+        p.y += (2 * 24 * PT) as f64;
+    }
+    e.begin_step(step::MOVE);
+    assert!(e.remove_stroke(id));
+    let new = e.add_stroke(moved).unwrap();
+    e.end_step();
+    assert_eq!(e.strokes().len(), 1);
+    assert_ne!(e.strokes()[0].stroke.points, before[0].stroke.points);
+    assert_eq!(e.undo_code().as_deref(), Some(step::MOVE));
+    assert!(e.undo());
+    assert_eq!(e.strokes(), before, "back where it was, as itself");
+    assert!(e.redo());
+    assert_eq!(e.strokes()[0].id, new);
+}
+
+#[test]
+fn a_stroke_put_down_below_the_text_stays_where_it_was_put() {
+    // An underline-shaped stroke dropped below the last line is drawn
+    // where it was dropped, not snapped to the line.
+    let e0 = editor("one\ntwo");
+    let mut e = e0;
+    let last = e.lines().last().unwrap().clone();
+    let y = (last.top + last.height) as f64 + (40 * PT) as f64;
+    let s = Stroke {
+        points: (0..20).map(|i| InkPoint { x: (10 * PT + i * 8 * PT) as f64, y, pressure: 0.5, time: 0.0 }).collect(),
+        width: (2 * PT) as f64,
+        color: 0x2244_88ff,
+    };
+    e.add_stroke(s).unwrap();
+    let drawn = e.strokes()[0].stroke.points[0].y;
+    assert!((drawn - y).abs() < 1.0, "drawn at {drawn}, put at {y}");
+}
