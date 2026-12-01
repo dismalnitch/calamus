@@ -128,7 +128,7 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
 
     private func reportBlocks() {
         guard isDocument, let editor else { return }
-        let blocks = editor.blocks()
+        let blocks = documentSections(editor.blocks()) { editor.textIn(range: $0).allSatisfy(\.isWhitespace) }
         let at = editor.selection().start
         let current = isFocused ? blocks.firstIndex { $0.range.start <= at && at <= $0.range.end } : nil
         guard blocks != reported.0 || current != reported.1 else { return }
@@ -305,6 +305,26 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     // MARK: Changes
 
     private var strokes: [InkStroke] = []
+    /// Ink was taken off here: the strokes, to keep beside the history.
+    var onInkChange: ((Data) -> Void)?
+    /// The strokes a click picked, by id.
+    private var inkSelection: Set<UInt64> = []
+    /// How far from a stroke a click still lands on it.
+    static let inkReach: CGFloat = 5
+
+    private func strokeHit(_ event: NSEvent) -> UInt64? {
+        CalamusInkCut.hit(strokes, at: convert(event.locationInWindow, from: nil), reach: Self.inkReach)
+    }
+
+    /// Take the picked strokes off.
+    @objc func deleteInk(_ sender: Any? = nil) {
+        guard let editor, !inkSelection.isEmpty else { return }
+        for id in inkSelection { _ = editor.removeStroke(id: id) }
+        inkSelection = []
+        reload()
+        onInkChange?(editor.ink())
+    }
+
 
     private func reload() {
         let before = lines.last.map { $0.top + $0.height }
@@ -463,6 +483,11 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
             move(to: EditPlace(offset: 0, affinity: .downstream), extending: true)
         case #selector(moveToEndOfDocumentAndModifySelection(_:)):
             move(to: EditPlace(offset: editor.length(), affinity: .downstream), extending: true)
+        case #selector(deleteBackward(_:)) where !inkSelection.isEmpty, #selector(deleteForward(_:)) where !inkSelection.isEmpty:
+            deleteInk()
+        case #selector(cancelOperation(_:)) where !inkSelection.isEmpty:
+            inkSelection = []
+            needsDisplay = true
         case #selector(deleteBackward(_:)):
             if !joinBefore() { change { $0.deleteBackward() } }
         case #selector(deleteForward(_:)):
@@ -536,6 +561,17 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         if let flag = flagRect(), flag.insetBy(dx: -6, dy: -6).contains(point) {
             return flipSide(nil)
         }
+        // A click on a stroke picks it (Delete takes it off); anywhere else
+        // lets go of it.
+        if let id = strokeHit(event) {
+            inkSelection = [id]
+            needsDisplay = true
+            return
+        }
+        if !inkSelection.isEmpty {
+            inkSelection = []
+            needsDisplay = true
+        }
         guard let place = place(at: event) else { return }
         goalX = nil
         if event.clickCount >= 2 {
@@ -577,6 +613,14 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        // On a stroke: that stroke's menu.
+        if let id = strokeHit(event) {
+            inkSelection = [id]
+            needsDisplay = true
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Delete Ink", action: #selector(deleteInk(_:)), keyEquivalent: "").target = self
+            return menu
+        }
         let menu = NSMenu()
         menu.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
@@ -669,6 +713,20 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         }
         // Ink on the text, over it.
         CalamusInk.draw(strokes, in: ctx)
+        // Picked ink, boxed.
+        if let box = CalamusInkCut.bounds(strokes.filter { inkSelection.contains($0.id) }.flatMap(\.points))?.insetBy(dx: -6, dy: -6) {
+            let path = CGPath(roundedRect: box, cornerWidth: 5, cornerHeight: 5, transform: nil)
+            ctx.saveGState()
+            ctx.setFillColor(accent.withAlphaComponent(0.06).cgColor)
+            ctx.addPath(path)
+            ctx.fillPath()
+            ctx.setStrokeColor(accent.cgColor)
+            ctx.setLineWidth(1.25)
+            ctx.setLineDash(phase: 0, lengths: [5, 3])
+            ctx.addPath(path)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
         // The cursor, and its flag.
         guard isFocused, selection.start == selection.end else { return }
         ctx.setFillColor(accent.cgColor)
@@ -776,7 +834,7 @@ public struct CalamusField: NSViewRepresentable {
     var writer = "calamus"
     var onHistory: ((Data) -> Void)?
     /// The block's kept ink, read once when the view's made. Shown here;
-    /// drawing on the Mac comes later, so `onInk` isn't called yet.
+    /// drawing on the Mac comes later; `onInk` is told when ink's deleted here.
     var ink: (() -> Data?)?
     var onInk: ((Data) -> Void)?
     /// Where to put the cursor when `focus` gives it the keyboard.
@@ -833,6 +891,7 @@ public struct CalamusField: NSViewRepresentable {
         view.align = align
         view.onTextChange = { text = $0 }
         view.onHistoryChange = onHistory
+        view.onInkChange = onInk
         view.onFocusChange = { editing = $0 }
         view.onReturn = onReturn
         view.onBlocksChange = handle.map { handle in { handle.report($0, current: $1) } }

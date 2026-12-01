@@ -312,7 +312,13 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     @objc private func inked(_ g: CalamusInkGesture) {
-        if g.state == .began { tool = CalamusPen.tool }
+        if g.state == .began {
+            tool = CalamusPen.tool
+            // Picking up the pen puts the keyboard away, and brings the
+            // host's pen menu.
+            if isFirstResponder { resignFirstResponder() }
+            CalamusPen.picked?()
+        }
         switch tool {
         case .pen: pen(g)
         case .eraser, .strokeEraser: erase(g)
@@ -573,7 +579,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     private func reportBlocks() {
         guard isDocument, let editor else { return }
-        let blocks = editor.blocks()
+        let blocks = documentSections(editor.blocks()) { editor.textIn(range: $0).allSatisfy(\.isWhitespace) }
         let at = editor.selection().start
         let current = isFirstResponder ? blocks.firstIndex { $0.range.start <= at && at <= $0.range.end } : nil
         guard blocks != reported.0 || current != reported.1 else { return }
@@ -728,9 +734,12 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         addInteraction(interaction)
         // UITextInteraction places the cursor only once the view is first
         // responder; a tap before that has to make it so.
-        let tap = UITapGestureRecognizer(target: self, action: #selector(focus(_:)))
-        tap.delegate = self
-        addGestureRecognizer(tap)
+        focusTap.delegate = self
+        addGestureRecognizer(focusTap)
+        // A tap on a stroke picks it, before the text sees the tap.
+        inkTap.delegate = self
+        addGestureRecognizer(inkTap)
+        focusTap.require(toFail: inkTap)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CalamusTextView, _) in
             view.setNeedsDisplay()
         }
@@ -815,7 +824,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     // MARK: Focus
 
-    override var canBecomeFirstResponder: Bool { editor != nil }
+    /// A tap on ink takes neither the keyboard nor the cursor.
+    override var canBecomeFirstResponder: Bool { editor != nil && !tapOnInk }
 
     @discardableResult
     override func becomeFirstResponder() -> Bool {
@@ -850,9 +860,51 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         becomeFirstResponder()
     }
 
-    /// Once focused, taps belong to UITextInteraction.
+    private lazy var focusTap = UITapGestureRecognizer(target: self, action: #selector(focus(_:)))
+    private lazy var inkTap = UITapGestureRecognizer(target: self, action: #selector(pickInk(_:)))
+
+    /// How far from a stroke a finger's tap still lands on it.
+    static let inkReach: CGFloat = 10
+
+    /// A touch came down on ink: until its tap's settled, the text's own
+    /// taps (UITextInteraction's, which can't be told to wait) leave the
+    /// cursor and the keyboard be.
+    private var tapOnInk = false
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if g === inkTap {
+            tapOnInk = CalamusInkCut.hit(strokes, at: touch.location(in: self), reach: Self.inkReach) != nil
+            if tapOnInk {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.tapOnInk = false }
+            }
+        }
+        return true
+    }
+
+    /// A tap on a stroke: it alone is picked, for Copy, Cut and Delete.
+    @objc private func pickInk(_ tap: UITapGestureRecognizer) {
+        DispatchQueue.main.async { [weak self] in self?.tapOnInk = false }
+        guard let id = CalamusInkCut.hit(strokes, at: tap.location(in: self), reach: Self.inkReach) else { return }
+        inkSelection = [id]
+        lassoAt = nil
+        showInkSelection()
+    }
+
+    /// Once focused, taps belong to UITextInteraction. A tap on ink is the
+    /// ink's; one anywhere else lets go of picked ink.
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        g.view === self && g is UITapGestureRecognizer && g.delegate === self ? !isFirstResponder : super.gestureRecognizerShouldBegin(g)
+        if g === inkTap {
+            let onInk = CalamusInkCut.hit(strokes, at: g.location(in: self), reach: Self.inkReach) != nil
+            if !onInk, !inkSelection.isEmpty { clearInkSelection() }
+            return onInk
+        }
+        if g === focusTap { return !isFirstResponder }
+        return super.gestureRecognizerShouldBegin(g)
+    }
+
+    /// The text's taps wait to see whether a tap was on ink.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        g === inkTap && other.view === self && other !== inkGesture && (other is UITapGestureRecognizer || other is UILongPressGestureRecognizer)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -1075,6 +1127,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     func deleteBackward() {
+        // Picked ink goes before any text does.
+        if !inkSelection.isEmpty { return deleteInk() }
         if joinBefore() { return }
         change { $0.deleteBackward() }
     }
@@ -1098,7 +1152,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 Int(s.start), Int(s.end), upstream: editor.caret().affinity == .upstream, settled: true)
         }
         set {
-            guard let newValue, let editor else { return }
+            guard let newValue, let editor, !tapOnInk else { return }
             inputDelegate?.selectionWillChange(self)
             if newValue.isEmpty {
                 editor.setCaret(at: place(newValue.start))
@@ -1193,6 +1247,74 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     func baseWritingDirection(for position: UITextPosition, in direction: UITextStorageDirection) -> NSWritingDirection { .leftToRight }
     func setBaseWritingDirection(_ writingDirection: NSWritingDirection, for range: UITextRange) {}
+
+    // MARK: The thumb's cursor (the keyboard as a trackpad)
+
+    /// How much further the cursor goes than the thumb does.
+    static let floatGain: CGFloat = 1.25
+    /// Where the thumb began, and where the cursor was then.
+    private var floatFrom: (thumb: CGPoint, caret: CGRect)?
+    /// The cursor under the thumb: it glides, and lands on a letter only
+    /// when let go. (The system's steps a letter at a time.)
+    private let floatingCaret = CALayer()
+    /// Faintly, where it would land.
+    private let landingCaret = CALayer()
+
+    func beginFloatingCursor(at point: CGPoint) {
+        guard let range = selectedTextRange else { return }
+        let caret = caretRect(for: range.end)
+        floatFrom = (point, caret)
+        for (l, alpha) in [(landingCaret, 0.3), (floatingCaret, 1.0)] {
+            l.backgroundColor = tintColor.withAlphaComponent(alpha).cgColor
+            l.cornerRadius = 1
+            if l.superlayer == nil { layer.addSublayer(l) }
+        }
+        selectionDisplay?.cursorView.isHidden = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        floatingCaret.frame = caret
+        landingCaret.frame = caret
+        CATransaction.commit()
+    }
+
+    func updateFloatingCursor(at point: CGPoint) {
+        guard let from = floatFrom else { return }
+        let to = floatTarget(point, from)
+        CATransaction.begin()
+        // Linear, a frame or so behind: smooth, not stepped.
+        CATransaction.setAnimationDuration(0.05)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+        floatingCaret.frame = CGRect(x: to.x - 1, y: to.y - from.caret.height / 2, width: 2, height: from.caret.height)
+        CATransaction.commit()
+        if let p = closestPosition(to: to) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            landingCaret.frame = caretRect(for: p)
+            CATransaction.commit()
+        }
+    }
+
+    func endFloatingCursor() {
+        defer {
+            floatFrom = nil
+            floatingCaret.removeFromSuperlayer()
+            landingCaret.removeFromSuperlayer()
+            selectionDisplay?.cursorView.isHidden = false
+        }
+        guard floatFrom != nil else { return }
+        let at = CGPoint(x: floatingCaret.frame.midX, y: floatingCaret.frame.midY)
+        if let p = closestPosition(to: at) {
+            selectedTextRange = textRange(from: p, to: p)
+        }
+    }
+
+    /// Where the thumb's put the cursor: its travel, a little further,
+    /// kept on the text.
+    private func floatTarget(_ thumb: CGPoint, _ from: (thumb: CGPoint, caret: CGRect)) -> CGPoint {
+        let x = from.caret.midX + (thumb.x - from.thumb.x) * Self.floatGain
+        let y = from.caret.midY + (thumb.y - from.thumb.y) * Self.floatGain
+        return CGPoint(x: min(max(x, bounds.minX), bounds.maxX), y: min(max(y, bounds.minY), bounds.maxY))
+    }
 
     // MARK: UITextInput: geometry
 
