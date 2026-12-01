@@ -40,6 +40,8 @@ pub mod step {
     pub const ERASE: &str = "ink.erase";
     /// Strokes pasted.
     pub const PASTE: &str = "ink.paste";
+    /// Strokes moved or resized.
+    pub const MOVE: &str = "ink.move";
 }
 
 pub struct Buffer {
