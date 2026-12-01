@@ -46,6 +46,9 @@ public enum CalamusPen {
     /// its Paste is chosen, with the strokes it has (placed where the lasso
     /// was).
     public static var lassoUsed: ((_ paste: @escaping ([CalamusInkClip]) -> Void) -> Void)?
+    /// Ink began on a text (the Pencil touched it, or a finger with Draw
+    /// with Finger on): the host can bring up its pen menu.
+    public static var picked: (() -> Void)?
 }
 
 /// Cutting and hit-testing strokes in the text's space.
@@ -134,5 +137,16 @@ enum CalamusInkCut {
         return points.dropFirst().reduce(CGRect(x: f.x, y: f.y, width: 0, height: 0)) {
             $0.union(CGRect(x: $1.x, y: $1.y, width: 0, height: 0))
         }
+    }
+
+    /// The stroke a tap or a click at `p` lands on: the nearest whose ink
+    /// passes within `reach` of it.
+    static func hit(_ strokes: [InkStroke], at p: CGPoint, reach: CGFloat) -> UInt64? {
+        var best: (id: UInt64, d: CGFloat)?
+        for s in strokes {
+            let d = distance(p, toPath: s.points.map(point)) - s.width / 2
+            if d <= reach, d < (best?.d ?? .infinity) { best = (s.id, d) }
+        }
+        return best?.id
     }
 }

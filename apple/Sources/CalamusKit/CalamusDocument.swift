@@ -54,3 +54,21 @@ public final class DocumentHandle {
         view?.focusDocument(at: offset)
     }
 }
+
+/// The paragraphs as the margin shows them: a run of blank ones (empty, or
+/// only spaces) belongs to the paragraph before it, so it moves and goes
+/// with it and has no caret of its own. Blank ones at the very top are one
+/// section.
+func documentSections(_ blocks: [EditBlock], blank: (EditRange) -> Bool) -> [EditBlock] {
+    var out: [EditBlock] = []
+    for b in blocks {
+        if blank(b.range), var last = out.popLast() {
+            last.range = EditRange(start: last.range.start, end: b.range.end)
+            last.height = b.top + b.height - last.top
+            out.append(last)
+        } else {
+            out.append(b)
+        }
+    }
+    return out
+}
