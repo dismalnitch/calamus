@@ -16,9 +16,38 @@ enum CalamusFonts {
         let name = (file as NSString).deletingPathExtension
         let ext = (file as NSString).pathExtension
         guard let url = Bundle.main.url(forResource: name, withExtension: ext),
-              let data = try? Data(contentsOf: url),
-              let shaping = try? EditorFont(data: data),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return font(data)
+    }
+
+    /// The fonts for a typeface: its own first, if it has one that loads,
+    /// then the bundled ones, to fall back to for what it lacks.
+    static func load(_ typeface: CalamusTypeface) -> [(shaping: EditorFont, descriptor: CTFontDescriptor)] {
+        guard let data = typeface.data, let own = font(data) else { return loaded }
+        return [own] + loaded
+    }
+
+    private static func font(_ data: Data) -> (shaping: EditorFont, descriptor: CTFontDescriptor)? {
+        guard let shaping = try? EditorFont(data: data),
               let descriptor = CTFontManagerCreateFontDescriptorFromData(data as CFData) else { return nil }
         return (shaping, descriptor)
     }
+}
+
+/// What a text is set in: a font file of the host's (any OpenType or
+/// TrueType font, handed over as bytes, so it shapes the same everywhere),
+/// with Calamus's own to fall back to, and a size. With no file, it's
+/// Calamus's own.
+public struct CalamusTypeface: Equatable, Sendable {
+    public var data: Data?
+    /// The type size, in points.
+    public var size: CGFloat
+
+    public init(data: Data? = nil, size: CGFloat = 17) {
+        self.data = data
+        self.size = max(6, size)
+    }
+
+    /// The lines' height: in the proportion of 17 on 24.
+    public var lineHeight: CGFloat { (size * 24 / 17).rounded() }
 }
