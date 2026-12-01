@@ -265,6 +265,10 @@ final class CalamusNoScribble: NSObject, UIScribbleInteractionDelegate {
 final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     static let size: CGFloat = 17
     static let lineHeight: CGFloat = 24
+    /// The size its text is set at, and its lines' height: the
+    /// typeface's ([`CalamusTypeface`]), or 17 on 24.
+    let size: CGFloat
+    let lineHeight: CGFloat
 
     private let editor: CalamusEditor?
     private let fonts: [CTFont]
@@ -735,14 +739,17 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// A view of `text`, taken up from `history` if there's one kept: the
     /// text as it was left, with what the text alone can't say. `writer`
     /// is this device's person.
-    init(text: String, history: Data? = nil, ink: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = []) {
-        let loaded = CalamusFonts.loaded
-        fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, Self.size, nil) }
+    init(text: String, history: Data? = nil, ink: Data? = nil, writer: String = "calamus", document: Bool = false, kinds: [EditKind] = [], typeface: CalamusTypeface = CalamusTypeface()) {
+        let (size, lineHeight) = (typeface.size, typeface.lineHeight)
+        self.size = size
+        self.lineHeight = lineHeight
+        let loaded = CalamusFonts.load(typeface)
+        fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, size, nil) }
         editor = loaded.first.map { first in
             CalamusEditor.open(
                 history: history ?? Data(), writer: writer,
                 text: text, font: first.shaping, fallback: loaded.dropFirst().map(\.shaping),
-                size: Self.size, lineHeight: Self.lineHeight, width: 300)
+                size: size, lineHeight: lineHeight, width: 300)
         }
         synced = text
         super.init(frame: .zero)
@@ -839,13 +846,13 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     /// How tall the text is set `width` wide.
     func height(forWidth width: CGFloat) -> CGFloat {
-        guard let editor else { return Self.lineHeight }
+        guard let editor else { return lineHeight }
         editor.setWidth(width: Double(width))
         return CGFloat(editor.height())
     }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(editor?.height() ?? Double(Self.lineHeight)))
+        CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(editor?.height() ?? Double(lineHeight)))
     }
 
     override func layoutSubviews() {
@@ -1106,8 +1113,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext(), let editor else { return }
         if editor.length() == 0, !placeholder.isEmpty {
-            let font = UIFont.systemFont(ofSize: Self.size)
-            let y = (Self.lineHeight - font.lineHeight) / 2
+            let font = UIFont.systemFont(ofSize: size)
+            let y = (lineHeight - font.lineHeight) / 2
             (placeholder as NSString).draw(
                 at: CGPoint(x: 0, y: y),
                 withAttributes: [.font: font, .foregroundColor: UIColor(CalamusStyle.placeholder)])
@@ -1148,7 +1155,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 ctx.translateBy(x: 0, y: line.baseline)
                 ctx.scaleBy(x: 1, y: -1)
                 // A heading's line is set larger than the rest.
-                let font = line.size == Self.size ? fonts[f] : CTFontCreateCopyWithAttributes(fonts[f], line.size, nil, nil)
+                let font = line.size == size ? fonts[f] : CTFontCreateCopyWithAttributes(fonts[f], line.size, nil, nil)
                 CTFontDrawGlyphs(font, glyphs, positions, glyphs.count, ctx)
                 ctx.restoreGState()
             }
@@ -1413,6 +1420,9 @@ public struct CalamusField: UIViewRepresentable {
     /// made), and somewhere to hand it each time a stroke goes on or off.
     var ink: (() -> Data?)?
     var onInk: ((Data) -> Void)?
+    /// The font its text is set in, and the size: read when the view's
+    /// made.
+    var typeface = CalamusTypeface()
     /// Where to put the cursor when `focus` gives it the keyboard.
     var caret: Int?
     var onReturn: ((_ head: String, _ tail: String) -> Void)?
@@ -1431,9 +1441,10 @@ public struct CalamusField: UIViewRepresentable {
         history: (() -> Data?)? = nil, writer: String = "calamus", onHistory: ((Data) -> Void)? = nil,
         caret: Int? = nil, onReturn: ((_ head: String, _ tail: String) -> Void)? = nil, onJoin: (() -> Bool)? = nil,
         document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil, align: EditAlign = .start,
-        ink: (() -> Data?)? = nil, onInk: ((Data) -> Void)? = nil
+        ink: (() -> Data?)? = nil, onInk: ((Data) -> Void)? = nil, typeface: CalamusTypeface = CalamusTypeface()
     ) {
         _text = text
+        self.typeface = typeface
         self.ink = ink
         self.onInk = onInk
         _editing = editing
@@ -1454,7 +1465,7 @@ public struct CalamusField: UIViewRepresentable {
     // The view is handed over as a plain UIView, so CalamusTextView (and the
     // whole text-input protocol it answers) stays inside the package.
     public func makeUIView(context: Context) -> UIView {
-        let view = CalamusTextView(text: text, history: history?(), ink: ink?(), writer: writer, document: document, kinds: kinds)
+        let view = CalamusTextView(text: text, history: history?(), ink: ink?(), writer: writer, document: document, kinds: kinds, typeface: typeface)
         handle?.view = view
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
