@@ -824,8 +824,48 @@ impl CalamusEditor {
         self.editor().remove_stroke(id)
     }
 
-    /// The strokes as bytes, to keep beside the block's history until the
-    /// document's log holds them (mamre#6). `set_ink` takes them back.
+    // Undo: one history for typing and ink
+
+    /// Takes back the writer's latest step (a run of typing, a stroke, an
+    /// eraser's pass). Whether there was one.
+    pub fn undo(&self) -> bool {
+        self.editor().undo()
+    }
+
+    /// Puts back what `undo` last took back. Whether there was anything.
+    pub fn redo(&self) -> bool {
+        self.editor().redo()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.editor().can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.editor().can_redo()
+    }
+
+    /// What the next undo takes back: "text.type", "text.delete",
+    /// "text.edit", "ink.stroke", "ink.erase" or "ink.paste".
+    pub fn undo_code(&self) -> Option<String> {
+        self.editor().undo_code()
+    }
+
+    /// Everything until `end_step` is one undo (an eraser's pass, a paste
+    /// of several strokes), named by `code` as `undo_code` says.
+    pub fn begin_step(&self, code: String) {
+        self.editor().begin_step(&code);
+    }
+
+    /// Ends the step `begin_step` started, or with none, the run of typing
+    /// open (at a pause, or when the text loses the keyboard).
+    pub fn end_step(&self) {
+        self.editor().end_step();
+    }
+
+    /// The strokes as bytes, in the format kept beside the history before
+    /// the history held them: for a build that still reads it there.
+    /// `set_ink` reads it into a history with no strokes of its own.
     pub fn ink(&self) -> Vec<u8> {
         self.editor().ink()
     }

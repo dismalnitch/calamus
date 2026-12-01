@@ -15,7 +15,8 @@
 //! [`display`](crate::display)'s list):
 //! - Every edit copies the buffer out to a `String` and hands the whole
 //!   text to the display again.
-//! - No undo.
+//! - Undo is mamre's, a step at a time ([`Editor::undo`]); its stacks
+//!   aren't saved, so a text opened has nothing to undo yet.
 //! - Line ends are `\n` only: `\r\n` and `\r` become `\n` on the way in.
 
 use std::range::Range;
@@ -24,7 +25,8 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::bidi::{self, Stretch};
-use crate::buffer::{Anchor, Buffer, BufferError, Edge, Isolate, Unit};
+use crate::buffer::{step, Buffer, BufferError, Edge, Isolate, Unit};
+use mamre_text::{Changes, Edit, MapId, Value};
 use crate::ink::{self, Binding, DrawnStroke, LineBox, Saved, Shape, Stroke, WordBox};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
 pub use crate::display::{Affinity, Display, Line, Place, Rect, Stop, StopIndex};
@@ -43,29 +45,44 @@ pub struct Side {
     pub held: bool,
 }
 
-/// A stroke on the text, bound to a paragraph, some words or some lines,
-/// held by two anchors at the start and end of what it's bound to. Its
-/// points are relative to the box that text was in when it was bound
-/// (`reference`: x, y, width, height); it's drawn relative to where that
-/// box is now.
+/// A stroke on the text, bound to a paragraph, some words or some lines:
+/// pinned in the document's log (mamre#6), so it's undone, saved and synced
+/// with the text. Its points are relative to the box that text was in when
+/// it was bound (`reference`: x, y, width, height); it's drawn relative to
+/// where that box is now.
+#[derive(Clone)]
 struct Mark {
     id: u64,
+    key: MapId,
     stroke: Stroke,
-    start: Anchor,
-    end: Anchor,
-    /// Whether what it's bound to had text when the stroke was bound: then
-    /// its ends meeting means the text is gone.
-    had_text: bool,
+    /// Where it's pinned: `None` for a stroke drawn on no text at all,
+    /// `Some(None)` while its text is deleted.
+    span: Option<Option<Range<usize>>>,
+    /// For a stroke on a paragraph, which line breaks round it its span
+    /// takes in: [`BREAK_BEFORE`], [`BREAK_AFTER`], both or neither.
+    beside: i64,
     binding: Binding,
     shape: Shape,
     confidence: f32,
     reference: [f64; 4],
 }
 
+/// A paragraph stroke's span starts with the line break before the
+/// paragraph.
+const BREAK_BEFORE: i64 = 1;
+/// A paragraph stroke's span ends with the line break after it.
+const BREAK_AFTER: i64 = 2;
+
 pub struct Editor {
-    /// Strokes on the text (`ink`), oldest first, so newest on top.
+    /// Strokes on the text (`ink`), oldest first, so newest on top: read
+    /// from the log after every change.
     marks: Vec<Mark>,
+    /// The ids handed out for strokes, the same while the editor's open.
+    ids: std::collections::HashMap<MapId, u64>,
     next_mark: u64,
+    /// Where typing (or deleting backward) left off, so the next keystroke
+    /// there joins its step.
+    typed_to: Option<usize>,
     buffer: Buffer,
     /// The buffer's text, copied out at the last layout.
     flat: String,
@@ -129,7 +146,11 @@ impl Editor {
         width: i64,
     ) -> Self {
         let mut editor = Self::over(Buffer::new(), font, fallback, size, line_height, width);
+        editor.buffer.begin(step::SETUP, false);
         editor.splice(Range { start: 0, end: 0 }, text);
+        editor.buffer.ink_set();
+        editor.buffer.end();
+        editor.refresh_marks();
         editor
     }
 
@@ -155,8 +176,11 @@ impl Editor {
     ) -> Self {
         let buffer = Buffer::open(writer, history).unwrap_or_else(|| Buffer::with_writer(writer));
         let mut editor = Self::over(buffer, font, fallback, size, line_height, width);
+        editor.buffer.begin(step::SETUP, false);
         editor.buffer.reconcile(&line_ends(text));
+        editor.buffer.ink_set();
         editor.layout();
+        editor.buffer.end();
         editor
     }
 
@@ -176,7 +200,9 @@ impl Editor {
     ) -> Self {
         Editor {
             marks: Vec::new(),
+            ids: std::collections::HashMap::new(),
             next_mark: 1,
+            typed_to: None,
             buffer,
             flat: String::new(),
             utf16_of_byte: Vec::new(),
@@ -192,12 +218,101 @@ impl Editor {
         }
     }
 
+    /// An edit that's a step of its own: a kind, a section, a move.
+    fn edit_step(&mut self) {
+        self.typed_to = None;
+        self.buffer.end();
+        self.buffer.begin(step::EDIT, false);
+    }
+
+    fn buffer_step_is(&self, code: &str) -> bool {
+        self.buffer.open_code() == Some(code)
+    }
+
+    // Undo: one history for typing and ink (calamus#37)
+
+    /// Takes back the writer's latest step: a run of typing, a stroke, an
+    /// eraser's pass. Whether there was one. The cursor goes to where the
+    /// change was.
+    pub fn undo(&mut self) -> bool {
+        match self.buffer.undo() {
+            Some(changes) => {
+                self.after(changes);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Puts back what [`Editor::undo`] last took back, if nothing's been
+    /// done since. Whether there was anything.
+    pub fn redo(&mut self) -> bool {
+        match self.buffer.redo() {
+            Some(changes) => {
+                self.after(changes);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.buffer.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.buffer.can_redo()
+    }
+
+    /// What the next undo takes back, by its code ([`crate::buffer::step`]):
+    /// for an undo menu's "Undo Typing".
+    pub fn undo_code(&self) -> Option<String> {
+        self.buffer.undo_code()
+    }
+
+    /// Everything until [`Editor::end_step`] is one step, whatever it is:
+    /// for a host's gesture that's many calls (an eraser's pass, pasting
+    /// several strokes). `code` names it ([`crate::buffer::step`]).
+    pub fn begin_step(&mut self, code: &str) {
+        self.typed_to = None;
+        self.buffer.hold(code);
+    }
+
+    /// Ends the step [`Editor::begin_step`] started; with none, ends the
+    /// one open (a run of typing, at a pause).
+    pub fn end_step(&mut self) {
+        self.typed_to = None;
+        self.buffer.let_go();
+        self.buffer.end();
+    }
+
+    /// After an undo or a redo: set the text again, and put the cursor
+    /// where the last change was.
+    fn after(&mut self, changes: Changes) {
+        self.typed_to = None;
+        let mut at = None;
+        for edit in &changes.edits {
+            match edit {
+                Edit::Insert { at: a, text } => at = Some(a + text.len()),
+                Edit::Delete { range } => at = Some(range.start),
+                _ => {}
+            }
+        }
+        self.layout();
+        self.marked = None;
+        match at {
+            Some(at) => self.set_selection(Range { start: at, end: at }),
+            None => self.set_selection(self.selection),
+        }
+    }
+
     // Ink: marks on the text
 
     /// Binds a stroke (its points down and right from the top-left of the
     /// text) to what it marks: the words it circles, underlines or strikes
     /// through, the lines a bar beside them covers, or else the paragraph
     /// it was drawn on (the one with a line at its middle, or the nearest).
+    /// It's a step of its own (one undo), in the same history as typing.
     /// Returns its id; `None` with no points.
     pub fn add_stroke(&mut self, stroke: Stroke) -> Option<u64> {
         if stroke.points.is_empty() {
@@ -213,22 +328,86 @@ impl Editor {
             }
         };
         let reference = self.reference(reading.binding, start, end)?;
-        let (a, b) = (self.buffer.anchor(start)?, self.buffer.anchor(end)?);
-        let id = self.next_mark;
-        self.next_mark += 1;
-        let points = stroke.points.iter().map(|p| ink::InkPoint { x: p.x - reference[0], y: p.y - reference[1], ..*p }).collect();
-        self.marks.push(Mark {
-            id,
-            stroke: Stroke { points, ..stroke },
-            start: a,
-            end: b,
-            had_text: end > start,
-            binding: reading.binding,
-            shape: reading.shape,
-            confidence: reading.confidence,
-            reference,
-        });
-        Some(id)
+        let points: Vec<ink::InkPoint> =
+            stroke.points.iter().map(|p| ink::InkPoint { x: p.x - reference[0], y: p.y - reference[1], ..*p }).collect();
+        let stroke = Stroke { points, ..stroke };
+        self.typed_to = None;
+        self.buffer.begin(step::STROKE, false);
+        let key = self.pin_stroke(&stroke, start, end, reading.binding, reading.shape, reading.confidence, reference)?;
+        self.refresh_marks();
+        self.ids.get(&key).copied()
+    }
+
+    /// Pins a stroke to `start..end`. A stroke on a paragraph is pinned to
+    /// the line breaks round it, so it stays through any edit inside it
+    /// (all its words retyped, say) and goes when the paragraph does; one
+    /// on a text with no characters at all is pinned to nothing. Its key.
+    #[allow(clippy::too_many_arguments)]
+    fn pin_stroke(
+        &mut self,
+        stroke: &Stroke,
+        start: usize,
+        end: usize,
+        binding: Binding,
+        shape: Shape,
+        confidence: f32,
+        reference: [f64; 4],
+    ) -> Option<MapId> {
+        let mut fields = ink::fields(stroke, binding, shape, confidence, reference);
+        if binding != Binding::Paragraph && start < end {
+            return self.buffer.pin(Range { start, end }, fields);
+        }
+        let before = start > 0 && self.flat[..start].ends_with('\n');
+        let after = self.flat[end..].starts_with('\n');
+        if !before && !after {
+            if start < end {
+                return self.buffer.pin(Range { start, end }, fields);
+            }
+            return self.buffer.add_loose(fields);
+        }
+        let span = Range { start: if before { start - 1 } else { start }, end: if after { end + 1 } else { end } };
+        let beside = if before { BREAK_BEFORE } else { 0 } | if after { BREAK_AFTER } else { 0 };
+        fields.push(("beside", Value::Int(beside)));
+        self.buffer.pin(span, fields)
+    }
+
+    /// Reads the strokes from the log again: after any change, since a
+    /// stroke's text may have moved, gone or come back, and an undo may have
+    /// taken a stroke off or put one back. Strokes already read keep what
+    /// was read; only where they are is read again.
+    fn refresh_marks(&mut self) {
+        let mut was: std::collections::HashMap<MapId, Mark> =
+            std::mem::take(&mut self.marks).into_iter().map(|m| (m.key, m)).collect();
+        for (key, span) in self.buffer.strokes() {
+            let mark = match was.remove(&key) {
+                Some(m) => Mark { span, ..m },
+                None => {
+                    let Some(read) = ink::from_fields(|k| self.buffer.field(key, k)) else { continue };
+                    let next = &mut self.next_mark;
+                    let id = *self.ids.entry(key).or_insert_with(|| {
+                        let id = *next;
+                        *next += 1;
+                        id
+                    });
+                    let beside = match self.buffer.field(key, "beside") {
+                        Some(Value::Int(b)) => b,
+                        _ => 0,
+                    };
+                    Mark {
+                        id,
+                        key,
+                        stroke: read.stroke,
+                        span,
+                        beside,
+                        binding: read.binding,
+                        shape: read.shape,
+                        confidence: read.confidence,
+                        reference: read.reference,
+                    }
+                }
+            };
+            self.marks.push(mark);
+        }
     }
 
     /// Every stroke whose text is there, where that text is now, oldest
@@ -268,18 +447,21 @@ impl Editor {
         out
     }
 
-    /// Takes a stroke off the text. `false` if there's none with `id`.
+    /// Takes a stroke off the text: a step of its own, unless the host is
+    /// holding one ([`Editor::begin_step`]). An undo puts it back. `false`
+    /// if there's none with `id`.
     pub fn remove_stroke(&mut self, id: u64) -> bool {
-        let Some(i) = self.marks.iter().position(|m| m.id == id) else { return false };
-        let m = self.marks.remove(i);
-        self.buffer.release(m.start);
-        self.buffer.release(m.end);
-        true
+        let Some(key) = self.marks.iter().find(|m| m.id == id).map(|m| m.key) else { return false };
+        self.typed_to = None;
+        self.buffer.begin(step::ERASE, false);
+        let removed = self.buffer.remove_stroke(key);
+        self.refresh_marks();
+        removed
     }
 
-    /// The strokes as bytes, for the host to keep beside the history (until
-    /// mamre keeps them in the log: mamre#6). Strokes whose text is gone
-    /// aren't kept.
+    /// The strokes as bytes, in the format kept beside the history before
+    /// strokes were in the log: for a build that still reads them there.
+    /// Strokes whose text is gone aren't kept.
     pub fn ink(&self) -> Vec<u8> {
         let saved: Vec<Saved> = self
             .marks
@@ -301,17 +483,19 @@ impl Editor {
         ink::save(&saved)
     }
 
-    /// Replaces the strokes with those in `bytes` ([`Editor::ink`]), each
-    /// bound again to the text where its was: a paragraph stroke to the
-    /// paragraph starting there, others to the same bytes. `false` (and no
-    /// change) if the bytes aren't strokes.
+    /// Strokes kept beside the history ([`Editor::ink`]), for a text whose
+    /// history has none: each is pinned where its was, once, as setting up
+    /// (never undone). A history with strokes of its own keeps them, and
+    /// the bytes are left. `false` if the bytes aren't strokes.
     pub fn set_ink(&mut self, bytes: &[u8]) -> bool {
         let Some(saved) = ink::load(bytes) else { return false };
-        for m in std::mem::take(&mut self.marks) {
-            self.buffer.release(m.start);
-            self.buffer.release(m.end);
+        if !self.marks.is_empty() {
+            return true;
         }
         let len = self.flat.len();
+        self.typed_to = None;
+        self.buffer.end();
+        self.buffer.begin(step::SETUP, false);
         for s in saved {
             let (start, end, reference) = if s.binding == Binding::Paragraph {
                 let Some((start, end)) = self.paragraph_range(s.start.min(len)) else { continue };
@@ -323,27 +507,28 @@ impl Editor {
                 let (start, end) = (self.floor_char(s.start.min(len)), self.floor_char(s.end.min(len)));
                 (start, end, s.reference)
             };
-            let (Some(a), Some(b)) = (self.buffer.anchor(start), self.buffer.anchor(end)) else { continue };
-            self.next_mark = self.next_mark.max(s.id + 1);
-            self.marks.push(Mark {
-                id: s.id,
-                stroke: s.stroke,
-                start: a,
-                end: b,
-                had_text: end > start,
-                binding: s.binding,
-                shape: s.shape,
-                confidence: s.confidence,
-                reference,
-            });
+            // It keeps its id.
+            if let Some(key) = self.pin_stroke(&s.stroke, start, end, s.binding, s.shape, s.confidence, reference) {
+                self.ids.insert(key, s.id);
+                self.next_mark = self.next_mark.max(s.id + 1);
+            }
         }
+        self.buffer.end();
+        self.refresh_marks();
         true
     }
 
     /// The bytes a mark is bound to now; `None` while its text is gone.
     fn mark_range(&self, m: &Mark) -> Option<(usize, usize)> {
-        let (start, end) = (self.buffer.position(&m.start)?, self.buffer.position(&m.end)?);
-        (!m.had_text || start < end).then_some((start, end))
+        match &m.span {
+            None => Some((0, 0)),
+            Some(None) => None,
+            Some(Some(r)) => {
+                let start = r.start + usize::from(m.beside & BREAK_BEFORE != 0);
+                let end = r.end - usize::from(m.beside & BREAK_AFTER != 0);
+                Some((start, end.max(start)))
+            }
+        }
     }
 
     /// The box a mark's points are relative to, for what it's bound to:
@@ -498,10 +683,15 @@ impl Editor {
     /// cursor stays where it was if it can, and marked text is forgotten.
     pub fn set_text(&mut self, text: &str) {
         let selection = self.selection;
+        // Not the writer's step: undo stops here.
+        self.typed_to = None;
+        self.buffer.end();
+        self.buffer.begin(step::SETUP, false);
         // Not a retyping of the whole text: what's the same keeps its
         // place in the buffer's history, and so its isolates.
         self.buffer.reconcile(&line_ends(text));
         self.layout();
+        self.buffer.end();
         self.marked = None;
         self.set_selection(selection);
     }
@@ -510,6 +700,13 @@ impl Editor {
     /// marked text is forgotten.
     pub fn replace(&mut self, range: Range<usize>, text: &str) {
         let range = self.clamp(range);
+        // Typing at the cursor where typing left off joins its step; a line
+        // break, or anything put over a selection, is a step of its own.
+        let typing = range.start == range.end && !text.is_empty() && !text.contains('\n');
+        if self.typed_to != Some(range.start) || !typing {
+            self.buffer.end();
+        }
+        self.buffer.begin(if typing { step::TYPE } else { step::EDIT }, typing);
         // In a document, Return carries code and quotations on to the
         // next paragraph, and in an empty one ends them.
         let carried = (self.document && text == "\n")
@@ -519,6 +716,7 @@ impl Editor {
             let _ = self.buffer.set_kind(range.start, Kind::Text);
             self.layout();
             self.marked = None;
+            self.typed_to = None;
             return;
         }
         let (start, added) = self.splice(range, text);
@@ -526,6 +724,10 @@ impl Editor {
             start: start + added,
             end: start + added,
         };
+        self.typed_to = typing.then_some(start + added);
+        if !typing {
+            self.buffer.end();
+        }
         self.marked = None;
         if let Some(kind) = carried {
             let _ = self.buffer.set_kind(start + added, kind);
@@ -548,7 +750,10 @@ impl Editor {
     pub fn set_document(&mut self, on: bool) {
         self.document = on;
         if on && !self.flat.starts_with('\n') {
+            self.buffer.end();
+            self.buffer.begin(step::SETUP, false);
             self.buffer.insert(0, "\n").expect("0 is in bounds");
+            self.buffer.end();
             self.selection = Range {
                 start: self.selection.start + 1,
                 end: self.selection.end + 1,
@@ -569,6 +774,7 @@ impl Editor {
 
     /// Makes every paragraph the selection touches a `kind`.
     pub fn set_kind(&mut self, kind: Kind) {
+        self.edit_step();
         let sel = self.selection;
         for p in self.buffer.paragraphs() {
             if p.starts.is_some() && p.range.start <= sel.end && sel.start <= p.range.end {
@@ -582,6 +788,7 @@ impl Editor {
     /// leaving the selection alone.
     pub fn set_kind_at(&mut self, at: usize, kind: Kind) {
         let at = self.clamp(Range { start: at, end: at }).start;
+        self.edit_step();
         let _ = self.buffer.set_kind(at, kind);
         self.layout();
     }
@@ -643,6 +850,7 @@ impl Editor {
     /// Makes the character at byte `at` start a section at `level` (0: no
     /// section).
     pub fn mark_section(&mut self, at: usize, level: u8) -> Result<SectionId, BufferError> {
+        self.edit_step();
         self.buffer.mark_section(at, level)
     }
 
@@ -664,6 +872,7 @@ impl Editor {
     /// along. The cursor goes to where the text starts now, and marked
     /// text is forgotten. To inside itself does nothing.
     pub fn move_text(&mut self, range: Range<usize>, to: usize) -> Result<(), BufferError> {
+        self.edit_step();
         self.buffer.move_text(range, to)?;
         self.layout();
         self.marked = None;
@@ -677,6 +886,9 @@ impl Editor {
     /// Delete the grapheme cluster before the cursor, or the selection.
     pub fn delete_backward(&mut self) {
         let sel = self.selection;
+        // Deleting where deleting left off joins its step.
+        let joins = sel.start == sel.end && self.typed_to == Some(sel.start) && self.buffer_step_is(step::DELETE);
+        self.typed_to = None;
         let range = if sel.start != sel.end {
             sel
         } else if sel.start == 0 {
@@ -684,6 +896,7 @@ impl Editor {
         } else if self.document && self.flat[..sel.start].ends_with('\n') && self.buffer.kind_at(sel.start) != Kind::Text {
             // At the start of a heading or quotation: it goes back to
             // plain text before it joins anything.
+            self.edit_step();
             let _ = self.buffer.set_kind(sel.start, Kind::Text);
             self.layout();
             return;
@@ -695,9 +908,14 @@ impl Editor {
                 end: sel.start,
             }
         };
+        if !joins {
+            self.buffer.end();
+        }
+        self.buffer.begin(step::DELETE, sel.start == sel.end);
         let (start, _) = self.splice(range, "");
         self.selection = Range { start, end: start };
         self.marked = None;
+        self.typed_to = (sel.start == sel.end).then_some(start);
     }
 
     // Selection and marked text
@@ -889,11 +1107,16 @@ impl Editor {
     /// `selected` (byte offsets within `text`) is selected.
     pub fn set_marked_text(&mut self, text: &str, selected: Range<usize>) {
         let range = self.marked.unwrap_or(self.selection);
+        if self.marked.is_none() && self.typed_to != Some(range.start) {
+            self.buffer.end();
+        }
+        self.buffer.begin(step::TYPE, true);
         let (start, added) = self.splice(range, text);
         self.marked = (added > 0).then_some(Range {
             start,
             end: start + added,
         });
+        self.typed_to = Some(start + added);
         let inside = |at: usize| {
             let mut at = start + at.min(added);
             while !self.flat.is_char_boundary(at) {
@@ -1348,6 +1571,7 @@ impl Editor {
             self.display.set_kinds(Vec::new(), false);
         }
         self.display.set(&self.flat, &self.buffer.isolates());
+        self.refresh_marks();
     }
 
     fn index_utf16(&mut self) {

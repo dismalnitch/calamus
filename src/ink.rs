@@ -18,12 +18,14 @@
 //! through every edit, move, merge and undo; when its text is all deleted
 //! the two meet and the stroke is hidden, and undo brings both back.
 //!
-//! What's interim, until mamre stores strokes as events in the document's
-//! log (mamre#6): strokes live in the editor, and [`save`] writes them for
-//! the host to keep beside the history, each with where its paragraph
-//! starts, to anchor again when it's opened ([`load`]). A stroke drawn on
-//! one device doesn't merge with another's yet, and undo doesn't reach it
-//! (calamus#37).
+//! A stroke is kept in the document's log (mamre#6): pinned to its text,
+//! with what's here as its fields ([`fields`]), so it's undone in the same
+//! history as typing (calamus#37), saved with the history and synced with
+//! it. [`save`] and [`load`] are the format strokes were kept in beside the
+//! history before that: still written, for a build that reads it, and read
+//! once into the log when a history has no strokes of its own.
+
+use mamre_text::Value;
 
 /// One point of a stroke: where (in scaled points), how hard, and when.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -276,6 +278,98 @@ pub struct Saved {
 }
 
 const FORMAT: u8 = 2;
+
+/// The version of a stroke's fields in the log.
+const FIELDS: i64 = 1;
+
+/// A stroke as its fields in the log: its points (x, y as f64; pressure,
+/// time as f32; little-endian), width, colour, and how it was read.
+pub fn fields(
+    stroke: &Stroke,
+    binding: Binding,
+    shape: Shape,
+    confidence: f32,
+    reference: [f64; 4],
+) -> Vec<(&'static str, Value)> {
+    let mut points = Vec::with_capacity(stroke.points.len() * 24);
+    for p in &stroke.points {
+        points.extend_from_slice(&p.x.to_le_bytes());
+        points.extend_from_slice(&p.y.to_le_bytes());
+        points.extend_from_slice(&p.pressure.to_le_bytes());
+        points.extend_from_slice(&p.time.to_le_bytes());
+    }
+    let mut boxed = Vec::with_capacity(32);
+    for v in reference {
+        boxed.extend_from_slice(&v.to_le_bytes());
+    }
+    vec![
+        ("v", Value::Int(FIELDS)),
+        ("points", Value::Bytes(points)),
+        ("width", Value::Float(stroke.width)),
+        ("color", Value::Int(i64::from(stroke.color))),
+        ("binding", Value::Int(i64::from(binding_code(binding)))),
+        ("shape", Value::Int(i64::from(shape_code(shape)))),
+        ("confidence", Value::Float(f64::from(confidence))),
+        ("reference", Value::Bytes(boxed)),
+    ]
+}
+
+/// A stroke read from its fields ([`fields`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FromLog {
+    pub stroke: Stroke,
+    pub binding: Binding,
+    pub shape: Shape,
+    pub confidence: f32,
+    pub reference: [f64; 4],
+}
+
+/// Reads a stroke's fields (`get` finds one); `None` if they aren't one.
+pub fn from_fields(get: impl Fn(&str) -> Option<Value>) -> Option<FromLog> {
+    let Some(Value::Bytes(raw)) = get("points") else { return None };
+    if raw.len() % 24 != 0 {
+        return None;
+    }
+    let points = raw
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .map(|c| InkPoint {
+            x: f64::from_le_bytes(c[0..8].try_into().unwrap()),
+            y: f64::from_le_bytes(c[8..16].try_into().unwrap()),
+            pressure: f32::from_le_bytes(c[16..20].try_into().unwrap()),
+            time: f32::from_le_bytes(c[20..24].try_into().unwrap()),
+        })
+        .collect();
+    let float = |k| match get(k) {
+        Some(Value::Float(f)) => Some(f),
+        Some(Value::Int(i)) => Some(i as f64),
+        _ => None,
+    };
+    let int = |k| match get(k) {
+        Some(Value::Int(i)) => Some(i),
+        _ => None,
+    };
+    let binding = match int("binding")? { 0 => Binding::Paragraph, 1 => Binding::Words, 2 => Binding::Lines, _ => return None };
+    let shape = match int("shape")? {
+        0 => Shape::Free, 1 => Shape::Circle, 2 => Shape::Underline, 3 => Shape::Strike, 4 => Shape::Bar, _ => return None,
+    };
+    let mut reference = [0.0; 4];
+    if let Some(Value::Bytes(b)) = get("reference")
+        && b.len() == 32
+    {
+        for (i, v) in reference.iter_mut().enumerate() {
+            *v = f64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap());
+        }
+    }
+    Some(FromLog {
+        stroke: Stroke { points, width: float("width")?, color: int("color")? as u32 },
+        binding,
+        shape,
+        confidence: float("confidence").unwrap_or(1.0) as f32,
+        reference,
+    })
+}
 
 fn binding_code(b: Binding) -> u8 {
     match b {

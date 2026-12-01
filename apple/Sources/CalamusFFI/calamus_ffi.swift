@@ -682,9 +682,19 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func align()  -> EditAlign
     
     /**
+     * Everything until `end_step` is one undo (an eraser's pass, a paste
+     * of several strokes), named by `code` as `undo_code` says.
+     */
+    func beginStep(code: String) 
+    
+    /**
      * The document's paragraphs as set, in order.
      */
     func blocks()  -> [EditBlock]
+    
+    func canRedo()  -> Bool
+    
+    func canUndo()  -> Bool
     
     /**
      * Where the cursor is: the selection's end, and while nothing is
@@ -716,6 +726,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func deleteBackward() 
     
     /**
+     * Ends the step `begin_step` started, or with none, the run of typing
+     * open (at a pause, or when the text loses the keyboard).
+     */
+    func endStep() 
+    
+    /**
      * The keyboard now types text that runs this way: the cursor goes
      * to the side that runs with it, if it has one and isn't held. Says
      * whether it moved.
@@ -744,8 +760,9 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func history()  -> Data
     
     /**
-     * The strokes as bytes, to keep beside the block's history until the
-     * document's log holds them (mamre#6). `set_ink` takes them back.
+     * The strokes as bytes, in the format kept beside the history before
+     * the history held them: for a build that still reads it there.
+     * `set_ink` reads it into a history with no strokes of its own.
      */
     func ink()  -> Data
     
@@ -808,6 +825,11 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * `goal_x` (or the cursor's own x). `None` past the first or last line.
      */
     func placeByLines(at: EditPlace, lines: Int32, goalX: Double?)  -> EditPlace?
+    
+    /**
+     * Puts back what `undo` last took back. Whether there was anything.
+     */
+    func redo()  -> Bool
     
     /**
      * Takes a stroke off the text; `false` if there's none with `id`.
@@ -922,6 +944,18 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * The text in `range`.
      */
     func textIn(range: EditRange)  -> String
+    
+    /**
+     * Takes back the writer's latest step (a run of typing, a stroke, an
+     * eraser's pass). Whether there was one.
+     */
+    func undo()  -> Bool
+    
+    /**
+     * What the next undo takes back: "text.type", "text.delete",
+     * "text.edit", "ink.stroke", "ink.erase" or "ink.paste".
+     */
+    func undoCode()  -> String?
     
     /**
      * The `unit` holding `offset`: the word under a double tap, say.
@@ -1071,12 +1105,43 @@ open func align() -> EditAlign  {
 }
     
     /**
+     * Everything until `end_step` is one undo (an eraser's pass, a paste
+     * of several strokes), named by `code` as `undo_code` says.
+     */
+open func beginStep(code: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_begin_step(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * The document's paragraphs as set, in order.
      */
 open func blocks() -> [EditBlock]  {
     return try!  FfiConverterSequenceTypeEditBlock.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_calamus_ffi_fn_method_calamuseditor_blocks(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func canRedo() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_can_redo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func canUndo() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_can_undo(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -1149,6 +1214,18 @@ open func deleteBackward()  {try! rustCall() {
 }
     
     /**
+     * Ends the step `begin_step` started, or with none, the run of typing
+     * open (at a pause, or when the text loses the keyboard).
+     */
+open func endStep()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_end_step(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * The keyboard now types text that runs this way: the cursor goes
      * to the side that runs with it, if it has one and isn't held. Says
      * whether it moved.
@@ -1206,8 +1283,9 @@ open func history() -> Data  {
 }
     
     /**
-     * The strokes as bytes, to keep beside the block's history until the
-     * document's log holds them (mamre#6). `set_ink` takes them back.
+     * The strokes as bytes, in the format kept beside the history before
+     * the history held them: for a build that still reads it there.
+     * `set_ink` reads it into a history with no strokes of its own.
      */
 open func ink() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
@@ -1356,6 +1434,18 @@ open func placeByLines(at: EditPlace, lines: Int32, goalX: Double?) -> EditPlace
         FfiConverterTypeEditPlace_lower(at),
         FfiConverterInt32.lower(lines),
         FfiConverterOptionDouble.lower(goalX),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Puts back what `undo` last took back. Whether there was anything.
+     */
+open func redo() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_redo(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1618,6 +1708,32 @@ open func textIn(range: EditRange) -> String  {
     uniffi_calamus_ffi_fn_method_calamuseditor_text_in(
             self.uniffiCloneHandle(),
         FfiConverterTypeEditRange_lower(range),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Takes back the writer's latest step (a run of typing, a stroke, an
+     * eraser's pass). Whether there was one.
+     */
+open func undo() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_undo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What the next undo takes back: "text.type", "text.delete",
+     * "text.edit", "ink.stroke", "ink.erase" or "ink.paste".
+     */
+open func undoCode() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_undo_code(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -3168,6 +3284,30 @@ fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeEditPlace: FfiConverterRustBuffer {
     typealias SwiftType = EditPlace?
 
@@ -3476,7 +3616,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_align() != 54952) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_begin_step() != 31847) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_blocks() != 45005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_can_redo() != 2186) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_can_undo() != 39738) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_caret() != 11024) {
@@ -3494,6 +3643,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_delete_backward() != 14495) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_end_step() != 12361) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_face() != 35836) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3506,7 +3658,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_history() != 23864) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_calamus_ffi_checksum_method_calamuseditor_ink() != 6211) {
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_ink() != 18869) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_kept_in_rects() != 3271) {
@@ -3537,6 +3689,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_place_by_lines() != 56534) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_redo() != 35753) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_remove_stroke() != 56777) {
@@ -3597,6 +3752,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_text_in() != 37120) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_undo() != 35180) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_undo_code() != 33721) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_unit_range_at() != 23096) {
