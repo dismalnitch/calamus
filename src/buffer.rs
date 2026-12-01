@@ -13,14 +13,52 @@ use std::{fmt, range::Range};
 
 use mamre_rope::Rope;
 pub use mamre_rope::{Edge, Unit};
-use mamre_text::Text;
+use mamre_text::{Action, Changes, Held, ListId, MapId, Text, Value};
 pub use mamre_text::Anchor;
 pub use mamre_text::{Direction, Isolate, IsolateId, Kind, Paragraph, Section, SectionId};
 
 use crate::units::{Heading, Offset};
 
+/// Where the strokes are kept in the document's root map.
+const INK: &str = "ink";
+
+/// What a step is, by the code it's named with (mamre#84): what an undo
+/// menu would say it takes back.
+pub mod step {
+    /// Setting the text up (opening it, bringing it to text changed
+    /// elsewhere): not the writer's, so never undone.
+    pub const SETUP: &str = "calamus.setup";
+    /// Typing: a run of it is one step.
+    pub const TYPE: &str = "text.type";
+    /// Deleting backward: a run of it is one step.
+    pub const DELETE: &str = "text.delete";
+    /// Any other edit to the text (a paste, a kind, a move).
+    pub const EDIT: &str = "text.edit";
+    /// A stroke drawn.
+    pub const STROKE: &str = "ink.stroke";
+    /// Strokes taken off or cut (an eraser's pass, Delete on picked ink).
+    pub const ERASE: &str = "ink.erase";
+    /// Strokes pasted.
+    pub const PASTE: &str = "ink.paste";
+}
+
 pub struct Buffer {
     text: Text,
+    /// The step open now, if any: what it is, and whether more of the same
+    /// may join it (typing does; most things are a step each).
+    step: Option<Open>,
+    /// The host is holding a step open ([`Buffer::hold`]): what's done
+    /// meanwhile joins it, whatever it is.
+    held: bool,
+    /// The set strokes are pinned in, once there is one.
+    ink: Option<ListId>,
+}
+
+/// The step being made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Open {
+    code: String,
+    joins: bool,
 }
 
 /// A view into the buffer: a rope of its own that shares the buffer's
@@ -103,14 +141,14 @@ impl Buffer {
     /// An empty buffer edited by `writer`: a name no other replica of the
     /// same text uses (a user on a device, say).
     pub fn with_writer(writer: &str) -> Self {
-        Self { text: Text::new(writer) }
+        Self::over(Text::new(writer))
     }
 
     /// The buffer a history holds: its text, and everything the history
     /// keeps beside it, edited from now on by `writer`. `None` if the
     /// bytes aren't a history ([`Buffer::history`] wrote).
     pub fn open(writer: &str, history: &[u8]) -> Option<Self> {
-        Text::open(writer, history).ok().map(|text| Self { text })
+        Text::open(writer, history).ok().map(Self::over)
     }
 
     /// The buffer's whole history, to keep: the text, every edit that
@@ -217,6 +255,7 @@ impl Buffer {
     /// Replaces the bytes in `range` with `text`. Returns the number of
     /// bytes added.
     pub fn replace(&mut self, range: Range<usize>, text: &str) -> Result<usize, BufferError> {
+        self.ensure_step();
         let len = self.len();
         if range.start > range.end || range.end > len {
             return Err(BufferError::RangeOutOfBounds {
@@ -227,7 +266,8 @@ impl Buffer {
         }
         self.check_boundary(range.start)?;
         self.check_boundary(range.end)?;
-        self.text
+        let _ = self
+            .text
             .replace(range.start..range.end, text)
             .expect("the range was checked");
         Ok(text.len())
@@ -235,12 +275,13 @@ impl Buffer {
 
     /// Inserts `text` at byte `at`. Returns the number of bytes added.
     pub fn insert(&mut self, at: usize, text: &str) -> Result<usize, BufferError> {
+        self.ensure_step();
         let len = self.len();
         if at > len {
             return Err(BufferError::OutOfBounds { at, len });
         }
         self.check_boundary(at)?;
-        self.text.insert(at, text).expect("the offset was checked");
+        let _ = self.text.insert(at, text).expect("the offset was checked");
         Ok(text.len())
     }
 
@@ -266,7 +307,8 @@ impl Buffer {
     /// buffer. What's the same keeps its place in the history, so its
     /// isolates; the rest is edits like any other.
     pub fn reconcile(&mut self, text: &str) {
-        self.text.reconcile(text);
+        self.ensure_step();
+        let _ = self.text.reconcile(text);
     }
 
     /// The stretches set in a direction of their own, in order of where
@@ -278,6 +320,7 @@ impl Buffer {
     /// Makes the text in `range` an isolate set in `direction`; on an
     /// isolate's own range, sets its direction.
     pub fn mark_isolate(&mut self, range: Range<usize>, direction: Direction) -> Result<IsolateId, BufferError> {
+        self.ensure_step();
         self.check_range(&range)?;
         match self.text.mark_isolate(range.start..range.end, direction) {
             Ok((id, _)) => Ok(id),
@@ -288,6 +331,7 @@ impl Buffer {
 
     /// Makes isolate `id` no isolate: its text stays.
     pub fn remove_isolate(&mut self, id: IsolateId) -> Result<(), BufferError> {
+        self.ensure_step();
         self.text.remove_isolate(id).map(|_| ()).map_err(|_| BufferError::NoSuchIsolate)
     }
 
@@ -295,6 +339,7 @@ impl Buffer {
     /// or end, where [`Buffer::insert`] would put it outside. Returns the
     /// number of bytes added.
     pub fn insert_in(&mut self, at: usize, text: &str, id: IsolateId) -> Result<usize, BufferError> {
+        self.ensure_step();
         self.check_offset(at)?;
         self.text.insert_in(at, text, id).map(|_| text.len()).map_err(|_| BufferError::NoSuchIsolate)
     }
@@ -313,6 +358,7 @@ impl Buffer {
 
     /// Makes the paragraph a cursor at byte `at` is in a `kind`.
     pub fn set_kind(&mut self, at: usize, kind: Kind) -> Result<(), BufferError> {
+        self.ensure_step();
         self.check_offset(at)?;
         self.text.set_kind(at, kind).map(|_| ()).map_err(|_| BufferError::NoBreak)
     }
@@ -326,6 +372,7 @@ impl Buffer {
     /// Makes the character at byte `at` start a section at `level` (0: no
     /// section). Its id is the same through every edit, move and merge.
     pub fn mark_section(&mut self, at: usize, level: u8) -> Result<SectionId, BufferError> {
+        self.ensure_step();
         let len = self.len();
         if at >= len {
             return Err(BufferError::OutOfBounds { at, len });
@@ -351,12 +398,200 @@ impl Buffer {
     /// move): the same characters somewhere else, so sections and
     /// isolates in them go along.
     pub fn move_text(&mut self, range: Range<usize>, to: usize) -> Result<(), BufferError> {
+        self.ensure_step();
         self.check_range(&range)?;
         self.check_offset(to)?;
         self.text
             .move_text(range.start..range.end, to)
             .map(|_| ())
             .map_err(|_| BufferError::RangeOutOfBounds { at: range.start, end: range.end, len: self.len() })
+    }
+
+    fn over(text: Text) -> Self {
+        let mut b = Self { text, step: None, held: false, ink: None };
+        b.ink = b.find_ink();
+        b
+    }
+
+    // Steps: what one undo takes back
+
+    /// Starts a step that's a `code` ([`step`]): the edits from here are
+    /// undone together. The step open ends first, unless this is more of
+    /// the same and both say they `join` (typing, letter by letter), or the
+    /// host is holding one.
+    pub fn begin(&mut self, code: &str, join: bool) {
+        if self.held {
+            return;
+        }
+        if let Some(open) = &self.step {
+            if open.joins && join && open.code == code {
+                return;
+            }
+            self.end();
+        }
+        self.text.begin_group_named(Action::new(code));
+        self.step = Some(Open { code: code.to_string(), joins: join });
+    }
+
+    /// The code of the step open now, if any.
+    pub fn open_code(&self) -> Option<&str> {
+        self.step.as_ref().map(|o| o.code.as_str())
+    }
+
+    /// Ends the step open, unless the host is holding it.
+    pub fn end(&mut self) {
+        if self.held {
+            return;
+        }
+        if self.step.take().is_some() {
+            let _ = self.text.end_group();
+        }
+    }
+
+    /// The host starts a step of its own (an eraser's whole pass, a paste
+    /// of many strokes): everything until [`Buffer::let_go`] is one step.
+    pub fn hold(&mut self, code: &str) {
+        self.let_go();
+        self.end();
+        self.begin(code, false);
+        self.held = true;
+    }
+
+    /// Ends the step the host held.
+    pub fn let_go(&mut self) {
+        if self.held {
+            self.held = false;
+            self.end();
+        }
+    }
+
+    /// An edit with no step said for it gets one of its own.
+    fn ensure_step(&mut self) {
+        if self.step.is_none() {
+            self.begin(step::EDIT, false);
+        }
+    }
+
+    /// Whether there's a step of the writer's to undo: never setting the
+    /// text up, which isn't theirs to take back.
+    pub fn can_undo(&self) -> bool {
+        match &self.step {
+            Some(open) => open.code != step::SETUP,
+            None => self.text.undo_action().is_some_and(|a| a.code != step::SETUP),
+        }
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.step.is_none() && self.text.redo_action().is_some()
+    }
+
+    /// What the next undo would take back, by its code ([`step`]).
+    pub fn undo_code(&self) -> Option<String> {
+        match &self.step {
+            Some(open) => Some(open.code.clone()),
+            None => self.text.undo_action().map(|a| a.code),
+        }
+        .filter(|c| c != step::SETUP)
+    }
+
+    /// Undoes the writer's latest step: what changed, or `None`.
+    pub fn undo(&mut self) -> Option<Changes> {
+        self.let_go();
+        if !self.can_undo() {
+            return None;
+        }
+        self.end();
+        let changes = self.text.undo();
+        self.ink = self.find_ink();
+        changes
+    }
+
+    /// Redoes what [`Buffer::undo`] last took back, if nothing's been done
+    /// since.
+    pub fn redo(&mut self) -> Option<Changes> {
+        self.let_go();
+        self.end();
+        let changes = self.text.redo();
+        self.ink = self.find_ink();
+        changes
+    }
+
+    // Ink: strokes pinned to the text (mamre#6)
+
+    fn find_ink(&self) -> Option<ListId> {
+        match self.text.get(MapId::ROOT, INK) {
+            Some(Held::List(list)) => Some(list),
+            _ => None,
+        }
+    }
+
+    /// The set strokes go in, made if there's none yet.
+    pub fn ink_set(&mut self) -> ListId {
+        if let Some(list) = self.find_ink() {
+            self.ink = Some(list);
+            return list;
+        }
+        self.ensure_step();
+        let (list, _) = self.text.set_list(MapId::ROOT, INK).expect("the root is a map");
+        self.ink = Some(list);
+        list
+    }
+
+    /// Every stroke, oldest first: its id, and where it's pinned: `None`
+    /// for one on no text (drawn where there was none), `Some(None)` while
+    /// its text is deleted.
+    pub fn strokes(&self) -> Vec<(MapId, Option<Option<Range<usize>>>)> {
+        let Some(set) = self.ink else { return Vec::new() };
+        let pinned: std::collections::HashMap<MapId, Option<Range<usize>>> = self
+            .text
+            .pins(set)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.id, p.span.map(|r| Range { start: r.start, end: r.end })))
+            .collect();
+        self.text
+            .list(set)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(_, held)| match held {
+                Held::Map(id) => Some((id, pinned.get(&id).cloned())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Pins a stroke to `span` (not empty), with its `fields`.
+    pub fn pin(&mut self, span: Range<usize>, fields: Vec<(&str, Value)>) -> Option<MapId> {
+        let set = self.ink_set();
+        self.ensure_step();
+        self.text.pin(set, span.start..span.end, fields).ok().map(|(id, _)| id)
+    }
+
+    /// A stroke on no text: drawn where there's none to pin it to.
+    pub fn add_loose(&mut self, fields: Vec<(&str, Value)>) -> Option<MapId> {
+        let set = self.ink_set();
+        self.ensure_step();
+        let len = self.text.list(set)?.len();
+        let (id, _) = self.text.add_node(set, len).ok()?;
+        for (key, value) in fields {
+            let _ = self.text.set(id, key, value).ok()?;
+        }
+        Some(id)
+    }
+
+    /// Takes a stroke off. An undo puts it back as itself.
+    pub fn remove_stroke(&mut self, id: MapId) -> bool {
+        let Some((set, index)) = self.text.node_place(id) else { return false };
+        self.ensure_step();
+        self.text.list_remove(set, index).is_ok()
+    }
+
+    /// One of a stroke's fields.
+    pub fn field(&self, id: MapId, key: &str) -> Option<Value> {
+        match self.text.get(id, key)? {
+            Held::Value(v) => Some(v),
+            _ => None,
+        }
     }
 
     fn check_range(&self, range: &Range<usize>) -> Result<(), BufferError> {

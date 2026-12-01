@@ -351,7 +351,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             if let editor, editor.addStroke(points: steady, width: CalamusStyle.inkWidth, color: CalamusStyle.ink) != nil {
                 hasInk = true
                 reload()
-                keepInk()
+                inkChanged()
             }
             fallthrough
         default:
@@ -372,6 +372,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             clearInkSelection()
             erasing = []
             erased = false
+            // The whole pass is one undo.
+            editor?.beginStep(code: "ink.erase")
             fallthrough
         case .changed:
             let fresh = g.take().map(\.at)
@@ -385,7 +387,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             if !fresh.isEmpty, eraseAlong((erasing.last.map { [$0] } ?? []) + fresh) { erased = true }
             fallthrough
         default:
-            if erased { keepInk() }
+            editor?.endStep()
+            if erased { inkChanged() }
             erasing = []
             liveInk.path = nil
             liveInk.lineDashPattern = nil
@@ -521,11 +524,13 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     func deleteInk() {
         guard let editor, !inkSelection.isEmpty else { return }
+        editor.beginStep(code: "ink.erase")
         for id in inkSelection { _ = editor.removeStroke(id: id) }
+        editor.endStep()
         clearInkSelection()
         hasInk = true
         reload()
-        keepInk()
+        inkChanged()
     }
 
     func cutInk() {
@@ -539,22 +544,24 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         let at = lassoAt ?? CGPoint(x: box.midX, y: box.midY)
         let dx = at.x - box.midX + 12, dy = at.y - box.midY + 12
         var added: Set<UInt64> = []
+        editor.beginStep(code: "ink.paste")
         for c in clips {
             let pts = c.points.map { InkPoint(x: $0.x + dx, y: $0.y + dy, pressure: $0.pressure, time: $0.time) }
             if let id = editor.addStroke(points: pts, width: c.width, color: c.color) { added.insert(id) }
         }
+        editor.endStep()
         guard !added.isEmpty else { return }
         lassoAt = CGPoint(x: at.x + 12, y: at.y + 12)
         hasInk = true
         reload()
-        keepInk()
+        inkChanged()
         inkSelection = added
         showInkSelection()
     }
 
     /// Whether this block has had ink: then every change to the text saves
-    /// the ink again, since the interim format keeps where each stroke's
-    /// paragraph starts (until mamre keeps strokes in the log: mamre#6).
+    /// the ink again in the format kept beside the history, for a build
+    /// that still reads it there. (The history holds the strokes now.)
     private var hasInk = false
 
     private func keepInk() {
@@ -562,11 +569,43 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         onInkChange?(editor.ink())
     }
 
-    /// Takes the last stroke off (until ink joins the text's undo: calamus#37).
+    /// Ink went on or off: the history holds it, so it's kept again too.
+    private func inkChanged() {
+        guard let editor else { return }
+        onHistoryChange?(editor.history())
+        keepInk()
+    }
+
+    /// Takes the last stroke off, as a step of its own (Undo does this too).
     func removeLastStroke() {
         guard let editor, let last = strokes.last, editor.removeStroke(id: last.id) else { return }
         reload()
-        onInkChange?(editor.ink())
+        hasInk = true
+        inkChanged()
+    }
+
+    // MARK: Undo: one history for typing and ink
+
+    private lazy var undoer = CalamusUndo(self)
+    override var undoManager: UndoManager? { undoer }
+
+    var canUndoStep: Bool { editor?.canUndo() ?? false }
+    var canRedoStep: Bool { editor?.canRedo() ?? false }
+    var undoStepName: String { CalamusUndo.name(editor?.undoCode()) }
+
+    func undoStep() { applyHistory { $0.undo() } }
+    func redoStep() { applyHistory { $0.redo() } }
+
+    /// An undo or a redo: it may change the text, the ink, or both.
+    private func applyHistory(_ body: (CalamusEditor) -> Bool) {
+        guard let editor else { return }
+        clearInkSelection()
+        var did = false
+        change { did = body($0) }
+        guard did else { return }
+        if !editor.strokes().isEmpty { hasInk = true }
+        inkChanged()
+        reportBlocks()
     }
     // MARK: A document
 
@@ -845,6 +884,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            // A run of typing ends when the text lets go of the keyboard.
+            editor?.endStep()
             onFocusChange?(false)
             showSide()
             setNeedsDisplay()
@@ -1449,6 +1490,40 @@ public struct CalamusField: UIViewRepresentable {
         return CGSize(width: width, height: uiView.height(forWidth: width))
     }
 }
+/// The text's undo, as UIKit asks for it (Command-Z, the shortcut bar's
+/// buttons, three-finger swipes): the editor's one history, of typing and
+/// ink both.
+final class CalamusUndo: UndoManager {
+    private weak var view: CalamusTextView?
+
+    init(_ view: CalamusTextView) {
+        self.view = view
+        super.init()
+    }
+
+    override var canUndo: Bool { view?.canUndoStep ?? false }
+    override var canRedo: Bool { view?.canRedoStep ?? false }
+    override func undo() { view?.undoStep() }
+    override func redo() { view?.redoStep() }
+    override var undoActionName: String { view?.undoStepName ?? "" }
+    override var redoActionName: String { "" }
+    override func undoMenuTitle(forUndoActionName actionName: String) -> String {
+        actionName.isEmpty ? "Undo" : "Undo \(actionName)"
+    }
+
+    /// An undo menu's name for a step, by its code.
+    static func name(_ code: String?) -> String {
+        switch code {
+        case "text.type": "Typing"
+        case "text.delete": "Delete"
+        case "ink.stroke": "Ink"
+        case "ink.erase": "Erase"
+        case "ink.paste": "Paste Ink"
+        default: ""
+        }
+    }
+}
+
 /// Copy, Cut and Delete over strokes the lasso holds.
 @MainActor
 final class CalamusInkMenu: NSObject, UIEditMenuInteractionDelegate {

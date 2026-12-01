@@ -13,6 +13,7 @@ mod buffer;
 mod hebrew;
 mod hebrew_marks;
 mod ink;
+mod undo;
 // mod display;
 mod layout;
 // mod units;

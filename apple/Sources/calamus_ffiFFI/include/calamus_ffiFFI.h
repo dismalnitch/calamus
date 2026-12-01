@@ -273,9 +273,24 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_add_stroke(uint64_t ptr, R
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_align(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BEGIN_STEP
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BEGIN_STEP
+void uniffi_calamus_ffi_fn_method_calamuseditor_begin_step(uint64_t ptr, RustBuffer code, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BLOCKS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_BLOCKS
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_blocks(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_CAN_REDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_CAN_REDO
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_can_redo(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_CAN_UNDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_CAN_UNDO
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_can_undo(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_CARET
@@ -301,6 +316,11 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_closest_place(uint64_t ptr
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_DELETE_BACKWARD
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_DELETE_BACKWARD
 void uniffi_calamus_ffi_fn_method_calamuseditor_delete_backward(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_END_STEP
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_END_STEP
+void uniffi_calamus_ffi_fn_method_calamuseditor_end_step(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FACE
@@ -376,6 +396,11 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_place_beside(uint64_t ptr,
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_PLACE_BY_LINES
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_PLACE_BY_LINES
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_place_by_lines(uint64_t ptr, RustBuffer at, int32_t lines, RustBuffer goal_x, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REDO
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_redo(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_REMOVE_STROKE
@@ -476,6 +501,16 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_text(uint64_t ptr, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TEXT_IN
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TEXT_IN
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_text_in(uint64_t ptr, RustBuffer range, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_UNDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_UNDO
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_undo(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_UNDO_CODE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_UNDO_CODE
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_undo_code(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_UNIT_RANGE_AT
@@ -786,9 +821,27 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_align(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BEGIN_STEP
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BEGIN_STEP
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_begin_step(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BLOCKS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_BLOCKS
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_blocks(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_CAN_REDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_CAN_REDO
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_can_redo(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_CAN_UNDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_CAN_UNDO
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_can_undo(void
     
 );
 #endif
@@ -819,6 +872,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_closest_place(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_DELETE_BACKWARD
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_DELETE_BACKWARD
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_delete_backward(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_END_STEP
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_END_STEP
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_end_step(void
     
 );
 #endif
@@ -909,6 +968,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_place_beside(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_PLACE_BY_LINES
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_PLACE_BY_LINES
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_place_by_lines(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_REDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_REDO
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_redo(void
     
 );
 #endif
@@ -1029,6 +1094,18 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_TEXT_IN
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_TEXT_IN
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_text_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_UNDO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_UNDO
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_undo(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_UNDO_CODE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_UNDO_CODE
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_undo_code(void
     
 );
 #endif

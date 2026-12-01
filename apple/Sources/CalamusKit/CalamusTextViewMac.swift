@@ -246,6 +246,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            // A run of typing ends when the text lets go of the keyboard.
+            editor?.endStep()
             onFocusChange?(false)
             blink?.invalidate()
             blink = nil
@@ -319,10 +321,42 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     /// Take the picked strokes off.
     @objc func deleteInk(_ sender: Any? = nil) {
         guard let editor, !inkSelection.isEmpty else { return }
+        editor.beginStep(code: "ink.erase")
         for id in inkSelection { _ = editor.removeStroke(id: id) }
+        editor.endStep()
         inkSelection = []
         reload()
+        inkChanged()
+    }
+
+    /// Ink went on or off: the history holds it, and the format kept beside
+    /// it is written too, for a build that reads that.
+    private func inkChanged() {
+        guard let editor else { return }
+        onHistoryChange?(editor.history())
         onInkChange?(editor.ink())
+    }
+
+    // MARK: Undo: one history for typing and ink
+
+    private lazy var undoer = CalamusUndo(self)
+    override var undoManager: UndoManager? { undoer }
+
+    var canUndoStep: Bool { editor?.canUndo() ?? false }
+    var canRedoStep: Bool { editor?.canRedo() ?? false }
+    var undoStepName: String { CalamusUndo.name(editor?.undoCode()) }
+
+    func undoStep() { applyHistory { $0.undo() } }
+    func redoStep() { applyHistory { $0.redo() } }
+
+    private func applyHistory(_ body: (CalamusEditor) -> Bool) {
+        guard let editor else { return }
+        inkSelection = []
+        var did = false
+        change { did = body($0) }
+        guard did else { return }
+        inkChanged()
+        reportBlocks()
     }
 
 
@@ -914,4 +948,37 @@ public struct CalamusField: NSViewRepresentable {
         return CGSize(width: width, height: nsView.height(forWidth: width))
     }
 }
+/// The text's undo, as AppKit asks for it (the Edit menu, Command-Z): the
+/// editor's one history, of typing and ink both.
+final class CalamusUndo: UndoManager {
+    private weak var view: CalamusTextView?
+
+    init(_ view: CalamusTextView) {
+        self.view = view
+        super.init()
+    }
+
+    override var canUndo: Bool { view?.canUndoStep ?? false }
+    override var canRedo: Bool { view?.canRedoStep ?? false }
+    override func undo() { view?.undoStep() }
+    override func redo() { view?.redoStep() }
+    override var undoActionName: String { view?.undoStepName ?? "" }
+    override var redoActionName: String { "" }
+    override func undoMenuTitle(forUndoActionName actionName: String) -> String {
+        actionName.isEmpty ? "Undo" : "Undo \(actionName)"
+    }
+
+    /// An undo menu's name for a step, by its code.
+    static func name(_ code: String?) -> String {
+        switch code {
+        case "text.type": "Typing"
+        case "text.delete": "Delete"
+        case "ink.stroke": "Ink"
+        case "ink.erase": "Erase"
+        case "ink.paste": "Paste Ink"
+        default: ""
+        }
+    }
+}
+
 #endif
