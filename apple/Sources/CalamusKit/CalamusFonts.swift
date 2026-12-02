@@ -46,10 +46,21 @@ public struct CalamusTypeface: Equatable, Sendable {
     /// The type size, in points.
     public var size: CGFloat
 
-    public init(data: Data? = nil, fallbacks: [Data] = [], size: CGFloat = 17) {
+    /// The font's bold, italic and bold italic, for Markdown's marks
+    /// (`**bold**`, `*italic*`). Any left out is the regular font,
+    /// thickened or slanted.
+    public var bold: Data?
+    public var italic: Data?
+    public var boldItalic: Data?
+
+    public init(data: Data? = nil, fallbacks: [Data] = [], size: CGFloat = 17,
+                bold: Data? = nil, italic: Data? = nil, boldItalic: Data? = nil) {
         self.data = data
         self.fallbacks = fallbacks
         self.size = max(6, size)
+        self.bold = bold
+        self.italic = italic
+        self.boldItalic = boldItalic
     }
 
     /// The lines' height: in the proportion of 17 on 24.

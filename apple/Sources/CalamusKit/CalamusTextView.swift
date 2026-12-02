@@ -272,6 +272,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     private let editor: CalamusEditor?
     private let fonts: [CTFont]
+    /// Bold, italic and bold italic, where the typeface has them.
+    private let faceFonts: [CTFont?]
     private var lines: [EditLine] = []
     /// The text last handed in from outside, or last reported out.
     private var synced: String
@@ -898,6 +900,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         self.lineHeight = lineHeight
         let loaded = CalamusFonts.load(typeface)
         fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, size, nil) }
+        let faces = CalamusFaces(typeface)
+        faceFonts = faces.fonts(size: size)
         editor = loaded.first.map { first in
             CalamusEditor.open(
                 history: history ?? Data(), writer: writer,
@@ -906,6 +910,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         }
         synced = text
         super.init(frame: .zero)
+        if let editor { faces.apply(to: editor) }
         if document, let editor {
             isDocument = true
             editor.setDocument(on: true)
@@ -1367,26 +1372,16 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 ctx.strokePath()
             }
         }
-        ctx.setFillColor(UIColor(CalamusStyle.text).cgColor)
-        ctx.textMatrix = .identity
-        for line in lines {
-            for f in fonts.indices {
-                var glyphs: [CGGlyph] = []
-                var positions: [CGPoint] = []
-                for i in line.glyphIds.indices where Int(line.glyphFonts[i]) == f {
-                    glyphs.append(line.glyphIds[i])
-                    positions.append(CGPoint(x: line.glyphX[i], y: -line.glyphY[i]))
-                }
-                guard !glyphs.isEmpty else { continue }
-                ctx.saveGState()
-                ctx.translateBy(x: 0, y: line.baseline)
-                ctx.scaleBy(x: 1, y: -1)
-                // A heading's line is set larger than the rest.
-                let font = line.size == size ? fonts[f] : CTFontCreateCopyWithAttributes(fonts[f], line.size, nil, nil)
-                CTFontDrawGlyphs(font, glyphs, positions, glyphs.count, ctx)
-                ctx.restoreGState()
-            }
-        }
+        let text = UIColor(CalamusStyle.text)
+        CalamusInline.draw(
+            lines, fonts: fonts, faces: faceFonts, size: size,
+            selection: isFirstResponder ? editor.selection() : nil,
+            colors: CalamusInlineColors(
+                text: text.cgColor,
+                faint: text.withAlphaComponent(0.28).cgColor,
+                marker: text.withAlphaComponent(0.55).cgColor,
+                link: tintColor.cgColor),
+            in: ctx)
         // Ink is on its own layer, over this one (`inkLayer`).
     }
 
@@ -1401,6 +1396,46 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         }
     }
 
+    // MARK: Bold, italic, links: Command-B, I and K, and the edit menu
+
+    /// Command-B, and Bold in the edit menu: `**` round the selection, or
+    /// off it.
+    override func toggleBoldface(_ sender: Any?) { toggle(.strong) }
+
+    /// Command-I, and Italic in the edit menu.
+    override func toggleItalics(_ sender: Any?) { toggle(.emphasis) }
+
+    /// Command-K: the selection made a link's text, the cursor left where
+    /// its url goes.
+    @objc func addLink() { toggle(.link) }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let link = UIKeyCommand(title: "Link", action: #selector(addLink), input: "k", modifierFlags: .command)
+        link.discoverabilityTitle = "Add Link"
+        return (super.keyCommands ?? []) + [link]
+    }
+
+    private func toggle(_ mark: EditMark) {
+        inputDelegate?.selectionWillChange(self)
+        change { $0.toggleMark(mark: mark) }
+        inputDelegate?.selectionDidChange(self)
+    }
+
+    /// The link at the selection, if it's in one.
+    private var linkHere: URL? {
+        guard let editor else { return nil }
+        return editor.linkAt(at: editor.selection().start).flatMap(CalamusInline.url)
+    }
+
+    /// The edit menu: the system's, and Open Link when the cursor's in one.
+    func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard let url = linkHere else { return UIMenu(children: suggestedActions) }
+        let open = UIAction(title: "Open Link", image: UIImage(systemName: "safari")) { _ in
+            UIApplication.shared.open(url)
+        }
+        return UIMenu(children: [open] + suggestedActions)
+    }
+
     // MARK: Cut, Copy, Paste: what the edit menu and Command-X, C and V do
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -1413,6 +1448,12 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             return UIPasteboard.general.hasStrings
         case #selector(UIResponderStandardEditActions.selectAll(_:)):
             return editor.length() > 0 && !(s.start == 0 && s.end == editor.length())
+        case #selector(UIResponderStandardEditActions.toggleBoldface(_:)),
+             #selector(UIResponderStandardEditActions.toggleItalics(_:)),
+             #selector(addLink):
+            return true
+        case #selector(UIResponderStandardEditActions.toggleUnderline(_:)):
+            return false
         default:
             return super.canPerformAction(action, withSender: sender)
         }

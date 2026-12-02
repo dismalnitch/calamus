@@ -1,0 +1,367 @@
+//! Markdown's inline marks, read from a paragraph's text: `**strong**`,
+//! `*emphasis*` (or `_emphasis_`), `***both***`, and `[links](url)`.
+//!
+//! The marks stay in the text as typed; nothing about them is stored
+//! anywhere else. Reading them gives the stretches to set bold or italic,
+//! the link text, and the marker characters themselves, which the host
+//! draws faintly (and plainly while the caret is in their span), so the
+//! text is set the same wherever the caret is.
+//!
+//! The rules are CommonMark's, cut down to what a paragraph of prose needs:
+//!
+//! - A run of `*` or `_` opens when it's followed by something other than
+//!   a space (and, if that's punctuation, it comes after a space,
+//!   punctuation or the start), and closes the other way round. `_` inside
+//!   a word does neither, so `snake_case_name` stays as it is.
+//! - A closer pairs with the nearest opener of the same character: two
+//!   from each makes strong, one makes emphasis; `***` makes both.
+//! - `` `code` `` is left alone, marks and all.
+//! - `\*` is a star, not a mark.
+//! - `[text](url)`: the url has no spaces and no line end. The text may
+//!   have marks of its own; marks don't pair across a link's edge.
+use std::ops::Range;
+
+/// What a stretch of a paragraph is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mark {
+    Strong,
+    Emphasis,
+    Link,
+}
+
+/// One marked stretch: its whole range, markers included, and the
+/// markers' ranges. A link also has its url's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub mark: Mark,
+    pub range: Range<usize>,
+    pub markers: Vec<Range<usize>>,
+    pub url: Option<Range<usize>>,
+}
+
+/// The face a stretch is set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Face {
+    #[default]
+    Regular,
+    Bold,
+    Italic,
+    BoldItalic,
+}
+
+/// A stretch of a paragraph and how it's set: runs follow each other and
+/// cover the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Styled {
+    pub len: usize,
+    pub face: Face,
+    /// Marker characters (`**`, `[`, `](url)`): set faintly.
+    pub marker: bool,
+    /// Link text.
+    pub link: bool,
+}
+
+/// The marked stretches of `text` (one paragraph: no line ends), in the
+/// order they start.
+pub fn spans(text: &str) -> Vec<Span> {
+    let bytes = text.as_bytes();
+    // Code: left alone.
+    let code = code_spans(bytes);
+    let in_code = |i: usize| code.iter().any(|r| r.contains(&i));
+    // Escaped characters.
+    let mut escaped = vec![false; bytes.len()];
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && !in_code(i) && i + 1 < bytes.len() && bytes[i + 1].is_ascii_punctuation() {
+            escaped[i + 1] = true;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    let plain = |i: usize| !escaped[i] && !in_code(i);
+
+    let mut out = Vec::new();
+    // Links first: their brackets and urls are no one else's.
+    let mut links: Vec<(Range<usize>, Range<usize>, Range<usize>)> = Vec::new(); // whole, text, url
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'[' && plain(i)
+            && let Some(link) = link_at(bytes, i, &plain)
+        {
+            i = link.0.end;
+            links.push(link);
+            continue;
+        }
+        i += 1;
+    }
+    for (whole, inner, url) in &links {
+        out.push(Span {
+            mark: Mark::Link,
+            range: whole.clone(),
+            markers: vec![whole.start..inner.start, inner.end..whole.end],
+            url: Some(url.clone()),
+        });
+    }
+    // Which link's text a byte is in (marks pair only within one), and
+    // whether it's a link's own syntax.
+    let container = |i: usize| links.iter().position(|(_, t, _)| t.contains(&i)).map_or(0, |k| k + 1);
+    let syntax = |i: usize| links.iter().any(|(w, t, _)| w.contains(&i) && !t.contains(&i));
+
+    // Runs of * and _.
+    struct Run {
+        ch: u8,
+        /// What's left of it at each end, as pairs take from it.
+        left: Range<usize>,
+        open: bool,
+        close: bool,
+        container: usize,
+    }
+    let mut runs: Vec<Run> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if (c == b'*' || c == b'_') && plain(i) && !syntax(i) {
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == c && plain(j) {
+                j += 1;
+            }
+            let before = text[..i].chars().next_back();
+            let after = text[j..].chars().next();
+            let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+            let punct = |c: Option<char>| c.is_some_and(|c| c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace()));
+            let left_flanking = !space(after) && (!punct(after) || space(before) || punct(before));
+            let right_flanking = !space(before) && (!punct(before) || space(after) || punct(after));
+            let (open, close) = if c == b'*' {
+                (left_flanking, right_flanking)
+            } else {
+                (
+                    left_flanking && (!right_flanking || punct(before)),
+                    right_flanking && (!left_flanking || punct(after)),
+                )
+            };
+            runs.push(Run { ch: c, left: i..j, open, close, container: container(i) });
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    // Pair closers with openers, nearest first.
+    let mut stack: Vec<usize> = Vec::new();
+    for k in 0..runs.len() {
+        if runs[k].close {
+            while !runs[k].left.is_empty() {
+                let Some(pos) = stack.iter().rposition(|&o| {
+                    runs[o].ch == runs[k].ch && runs[o].container == runs[k].container && !runs[o].left.is_empty()
+                }) else {
+                    break;
+                };
+                let o = stack[pos];
+                let n = if runs[o].left.len() >= 2 && runs[k].left.len() >= 2 { 2 } else { 1 };
+                let open_end = runs[o].left.end;
+                let close_start = runs[k].left.start;
+                out.push(Span {
+                    mark: if n == 2 { Mark::Strong } else { Mark::Emphasis },
+                    range: open_end - n..close_start + n,
+                    markers: vec![open_end - n..open_end, close_start..close_start + n],
+                    url: None,
+                });
+                runs[o].left.end -= n;
+                runs[k].left.start += n;
+                // Openers inside this pair can't pair any more.
+                stack.truncate(pos + 1);
+                if runs[o].left.is_empty() {
+                    stack.pop();
+                }
+            }
+        }
+        if runs[k].open && !runs[k].left.is_empty() {
+            stack.push(k);
+        }
+    }
+    out.sort_by_key(|s| (s.range.start, std::cmp::Reverse(s.range.end)));
+    out
+}
+
+/// `text` as runs set in one way each, from its `spans`.
+pub fn styled(text: &str, spans: &[Span]) -> Vec<Styled> {
+    let n = text.len();
+    let mut bold = vec![false; n];
+    let mut italic = vec![false; n];
+    let mut marker = vec![false; n];
+    let mut link = vec![false; n];
+    for s in spans {
+        let inner = s.markers.first().map_or(s.range.start, |m| m.end)..s.markers.last().map_or(s.range.end, |m| m.start);
+        for i in inner.clone() {
+            match s.mark {
+                Mark::Strong => bold[i] = true,
+                Mark::Emphasis => italic[i] = true,
+                Mark::Link => link[i] = true,
+            }
+        }
+        for m in &s.markers {
+            for flag in &mut marker[m.clone()] {
+                *flag = true;
+            }
+        }
+    }
+    let mut out: Vec<Styled> = Vec::new();
+    for i in 0..n {
+        let face = match (bold[i] && !marker[i], italic[i] && !marker[i]) {
+            (true, true) => Face::BoldItalic,
+            (true, false) => Face::Bold,
+            (false, true) => Face::Italic,
+            _ => Face::Regular,
+        };
+        let here = Styled { len: 1, face, marker: marker[i], link: link[i] && !marker[i] };
+        match out.last_mut() {
+            Some(last) if (last.face, last.marker, last.link) == (here.face, here.marker, here.link) => last.len += 1,
+            _ => out.push(here),
+        }
+    }
+    if out.is_empty() {
+        out.push(Styled { len: 0, face: Face::Regular, marker: false, link: false });
+    }
+    out
+}
+
+/// Code spans: a run of backticks to the next run of the same length.
+fn code_spans(bytes: &[u8]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == b'`' {
+                j += 1;
+            }
+            let n = j - i;
+            let mut k = j;
+            let mut found = None;
+            while k < bytes.len() {
+                if bytes[k] == b'`' {
+                    let mut m = k;
+                    while m < bytes.len() && bytes[m] == b'`' {
+                        m += 1;
+                    }
+                    if m - k == n {
+                        found = Some(m);
+                        break;
+                    }
+                    k = m;
+                } else {
+                    k += 1;
+                }
+            }
+            match found {
+                Some(end) => {
+                    out.push(i..end);
+                    i = end;
+                }
+                None => i = j,
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A link opening at `at` (a `[`): its whole range, its text's, its url's.
+fn link_at(bytes: &[u8], at: usize, plain: &dyn Fn(usize) -> bool) -> Option<(Range<usize>, Range<usize>, Range<usize>)> {
+    let mut depth = 0;
+    let mut close = None;
+    for (i, &b) in bytes.iter().enumerate().skip(at) {
+        if !plain(i) {
+            continue;
+        }
+        match b {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    if bytes.get(close + 1) != Some(&b'(') {
+        return None;
+    }
+    let url_start = close + 2;
+    let mut end = url_start;
+    while end < bytes.len() && bytes[end] != b')' {
+        if bytes[end].is_ascii_whitespace() {
+            return None;
+        }
+        end += 1;
+    }
+    if end >= bytes.len() || end == url_start {
+        return None;
+    }
+    Some((at..end + 1, at + 1..close, url_start..end))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each span as its mark and the text it covers, markers and all.
+    fn read(text: &str) -> Vec<(Mark, &str)> {
+        spans(text).into_iter().map(|s| (s.mark, &text[s.range])).collect()
+    }
+
+    #[test]
+    fn strong_emphasis_and_both() {
+        assert_eq!(read("a **bold** b"), vec![(Mark::Strong, "**bold**")]);
+        assert_eq!(read("a *it* b _too_"), vec![(Mark::Emphasis, "*it*"), (Mark::Emphasis, "_too_")]);
+        let both = read("***both***");
+        assert!(both.contains(&(Mark::Strong, "**both**")) && both.contains(&(Mark::Emphasis, "***both***")), "{both:?}");
+        assert_eq!(read("**bold *and it* too**"), vec![(Mark::Strong, "**bold *and it* too**"), (Mark::Emphasis, "*and it*")]);
+    }
+
+    #[test]
+    fn what_isnt_a_mark() {
+        assert!(read("snake_case_name").is_empty(), "underscores inside a word");
+        assert!(read("2 * 3 * 4").is_empty(), "stars with spaces both sides");
+        assert!(read("a ** b").is_empty());
+        assert!(read(r"\*not\*").is_empty(), "escaped");
+        assert!(read("`*code*`").is_empty(), "in code");
+        assert!(read("**unclosed").is_empty());
+        assert_eq!(read("x*y*z"), vec![(Mark::Emphasis, "*y*")], "stars inside a word do pair");
+    }
+
+    #[test]
+    fn links() {
+        let text = "see [the *paper*](https://ex.org/a_b) now";
+        let s = spans(text);
+        let link = s.iter().find(|s| s.mark == Mark::Link).unwrap();
+        assert_eq!(&text[link.range.clone()], "[the *paper*](https://ex.org/a_b)");
+        assert_eq!(&text[link.url.clone().unwrap()], "https://ex.org/a_b");
+        assert_eq!(link.markers.iter().map(|m| &text[m.clone()]).collect::<Vec<_>>(), vec!["[", "](https://ex.org/a_b)"]);
+        assert!(s.iter().any(|s| s.mark == Mark::Emphasis && &text[s.range.clone()] == "*paper*"));
+        assert!(read("[no url]").is_empty());
+        assert!(read("[spaced](a b)").is_empty());
+        // Marks don't pair across a link's edge.
+        assert!(!read("*a [b* c](u)").iter().any(|s| s.0 == Mark::Emphasis));
+    }
+
+    #[test]
+    fn runs_cover_the_text() {
+        let text = "a **b** [c](u) *d*";
+        let runs = styled(text, &spans(text));
+        assert_eq!(runs.iter().map(|r| r.len).sum::<usize>(), text.len());
+        let at = |i: usize| {
+            let mut n = 0;
+            runs.iter().find(|r| { n += r.len; i < n }).copied().unwrap()
+        };
+        assert_eq!((at(2).marker, at(4).face), (true, Face::Bold), "the stars are markers, b is bold");
+        assert!(at(9).link && !at(8).marker == false, "c is link text after its [");
+        assert_eq!(at(16).face, Face::Italic);
+        assert_eq!(at(0).face, Face::Regular);
+        assert_eq!(styled("", &[]).len(), 1, "an empty paragraph has one empty run");
+    }
+}

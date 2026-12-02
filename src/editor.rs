@@ -30,6 +30,7 @@ use mamre_text::{Changes, Edit, MapId, Value};
 use crate::ink::{self, Binding, DrawnStroke, LineBox, Saved, Shape, Stroke, WordBox};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
 pub use crate::display::{Affinity, Display, Hold, Line, Place, Preset, Rect, Stop, StopIndex};
+use crate::inline::Mark as InlineMark;
 use crate::layout::Font;
 
 /// The side of its offset the cursor is on.
@@ -1383,6 +1384,80 @@ impl Editor {
         self.display.preset()
     }
 
+    // Markdown's inline marks
+
+    /// The fonts for bold and italic (the host keeps them, as the font).
+    /// Without one, that face is the regular one, slanted or thickened
+    /// when drawn.
+    pub fn set_faces(&mut self, faces: crate::display::Faces) {
+        self.display.set_faces(faces);
+        self.layout();
+    }
+
+    /// The url of the link whose text (or markers) `at` is in, if any.
+    pub fn link_at(&self, at: usize) -> Option<String> {
+        self.display
+            .spans()
+            .iter()
+            .filter(|s| s.mark == InlineMark::Link && s.range.start <= at && at < s.range.end)
+            .find_map(|s| s.url.clone())
+            .map(|u| self.text()[u].to_string())
+    }
+
+    /// Mark the selection `mark`, or unmark it: ⌘B, ⌘I and ⌘K.
+    ///
+    /// Inside a span of that mark already (the selection between its
+    /// markers), its markers come off. Otherwise the selection, less any
+    /// spaces at its ends, is wrapped in them and stays selected; with
+    /// nothing selected, the markers go in with the cursor between them.
+    /// A link's text is wrapped as `[text]()`, the cursor left in the
+    /// parentheses for its url. One step, undone at once.
+    pub fn toggle_mark(&mut self, mark: InlineMark) {
+        let sel = self.selection;
+        let text = self.text().to_string();
+        let found = self
+            .display
+            .spans()
+            .iter()
+            .filter(|s| s.mark == mark && s.markers.len() == 2)
+            .filter(|s| s.markers[0].end <= sel.start && sel.end <= s.markers[1].start)
+            .min_by_key(|s| s.range.len())
+            .cloned();
+        self.begin_step(step::EDIT);
+        if let Some(span) = found {
+            let (open, close) = (span.markers[0].clone(), span.markers[1].clone());
+            self.replace(Range { start: close.start, end: close.end }, "");
+            self.replace(Range { start: open.start, end: open.end }, "");
+            let shift = open.len();
+            self.set_selection(Range { start: sel.start - shift, end: sel.end - shift });
+        } else {
+            let (before, after) = match mark {
+                InlineMark::Strong => ("**", "**"),
+                InlineMark::Emphasis => ("*", "*"),
+                InlineMark::Link => ("[", "]()"),
+            };
+            // The marks hug the text: spaces at the selection's ends stay out.
+            let picked = &text[sel.start..sel.end];
+            let start = sel.start + (picked.len() - picked.trim_start().len());
+            let end = (sel.end - (picked.len() - picked.trim_end().len())).max(start);
+            self.replace(Range { start: end, end }, after);
+            self.replace(Range { start, end: start }, before);
+            let inner = Range { start: start + before.len(), end: end + before.len() };
+            if mark == InlineMark::Link && inner.start != inner.end {
+                // Into the parentheses, for the url.
+                let at = inner.end + 2;
+                self.set_selection(Range { start: at, end: at });
+            } else {
+                self.set_selection(inner);
+            }
+        }
+        self.end_step();
+        // Marks change how the line is set: set it in full now.
+        if self.is_holding() {
+            self.retypeset_now();
+        }
+    }
+
     /// Room for paragraphs, by the byte they start at: each at least that
     /// tall (scaled points), the extra below its lines. Replaces what was
     /// given before.
@@ -1796,6 +1871,47 @@ mod tests {
         e.set_selection(r(8, 8));
         e.delete_backward();
         assert_eq!(e.text(), "\nTitle\nbody");
+    }
+
+    #[test]
+    fn marks_wrap_and_unwrap_the_selection() {
+        use crate::inline::Mark as M;
+        let mut e = editor("creep after the first hour", 400);
+        // Wrapped, the spaces at the ends left out; the words stay selected.
+        e.set_selection(r(5, 12));
+        e.toggle_mark(M::Strong);
+        assert_eq!((e.text(), e.text_in(e.selection())), ("creep **after** the first hour", "after"));
+        // Again, inside it: unwrapped, still selected.
+        e.toggle_mark(M::Strong);
+        assert_eq!((e.text(), e.selection()), ("creep after the first hour", r(6, 11)));
+        // One step each.
+        assert!(e.undo());
+        assert_eq!(e.text(), "creep **after** the first hour");
+        // Emphasis inside strong.
+        e.set_selection(r(8, 13));
+        e.toggle_mark(M::Emphasis);
+        assert_eq!(e.text(), "creep ***after*** the first hour");
+        let faces: Vec<_> = e.lines()[0].styles.iter().map(|g| (g.face, g.marker)).collect();
+        assert!(faces.contains(&(crate::inline::Face::BoldItalic, false)), "{faces:?}");
+        // Nothing selected: the markers go in, the cursor between them.
+        let mut e = editor("a ", 400);
+        e.set_selection(r(2, 2));
+        e.toggle_mark(M::Emphasis);
+        assert_eq!((e.text(), e.selection()), ("a **", r(3, 3)));
+    }
+
+    #[test]
+    fn a_link_wraps_its_text_and_waits_for_its_url() {
+        use crate::inline::Mark as M;
+        let mut e = editor("see the paper", 400);
+        e.set_selection(r(4, 13));
+        e.toggle_mark(M::Link);
+        assert_eq!((e.text(), e.selection()), ("see [the paper]()", r(16, 16)));
+        e.replace(r(16, 16), "https://ex.org");
+        assert_eq!(e.link_at(6).as_deref(), Some("https://ex.org"));
+        assert_eq!(e.link_at(1), None);
+        let link: Vec<bool> = e.lines()[0].styles.iter().map(|g| g.link).collect();
+        assert!(link.iter().any(|&l| l) && !link[0]);
     }
 
     #[test]

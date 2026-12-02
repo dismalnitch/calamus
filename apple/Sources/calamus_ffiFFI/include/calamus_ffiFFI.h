@@ -373,6 +373,11 @@ uint32_t uniffi_calamus_ffi_fn_method_calamuseditor_length(uint64_t ptr, RustCal
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_lines(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_LINK_AT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_LINK_AT
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_link_at(uint64_t ptr, uint32_t at, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_MARKED
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_MARKED
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_marked(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -446,6 +451,11 @@ void uniffi_calamus_ffi_fn_method_calamuseditor_set_caret(uint64_t ptr, RustBuff
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_document(uint64_t ptr, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_FACES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_FACES
+void uniffi_calamus_ffi_fn_method_calamuseditor_set_faces(uint64_t ptr, RustBuffer bold, RustBuffer italic, RustBuffer bold_italic, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_INK
@@ -526,6 +536,11 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_text(uint64_t ptr, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TEXT_IN
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TEXT_IN
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_text_in(uint64_t ptr, RustBuffer range, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TOGGLE_MARK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_TOGGLE_MARK
+void uniffi_calamus_ffi_fn_method_calamuseditor_toggle_mark(uint64_t ptr, RustBuffer mark, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_UNDO
@@ -966,6 +981,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_lines(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_LINK_AT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_LINK_AT
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_link_at(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_MARKED
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_MARKED
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_marked(void
@@ -1053,6 +1074,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_caret(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_DOCUMENT
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_document(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_FACES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_FACES
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_faces(void
     
 );
 #endif
@@ -1149,6 +1176,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_TEXT_IN
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_TEXT_IN
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_text_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_TOGGLE_MARK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_TOGGLE_MARK
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_toggle_mark(void
     
 );
 #endif

@@ -42,6 +42,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub use crate::caret::Affinity;
 use crate::bidi::{self, Stretch};
 use crate::buffer::{Isolate, Kind};
+use crate::inline::{self, Face, Span};
 use crate::layout::{Align, Font, Glyph, PT, Run, Style, TextStyle, is_space, line_shift, set_paragraph_keeping};
 
 /// A rectangle in scaled points, from the top-left of the text.
@@ -125,6 +126,39 @@ pub struct Line {
     /// down from the baseline, `cluster` a byte offset into the whole
     /// text.
     pub glyphs: Vec<Glyph>,
+    /// How each glyph is drawn beyond its font: its face, whether it's a
+    /// Markdown marker or link text, and which span it's in.
+    pub styles: Vec<GlyphStyle>,
+}
+
+/// How a glyph is drawn, beyond which font it's from (see
+/// [`crate::inline`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GlyphStyle {
+    /// The face its run is set in. A glyph from the run's own font
+    /// (`font` 0) is from that face's font; one from a fallback isn't.
+    pub face: Face,
+    /// The face has no font of its own: the glyph is the regular face's,
+    /// to be slanted (italic) or thickened (bold) when drawn.
+    pub synthetic: bool,
+    /// A marker (`**`, `[`, `](url)`): drawn faintly, or plainly while the
+    /// caret is in its span.
+    pub marker: bool,
+    /// Link text.
+    pub link: bool,
+    /// The innermost span it's in, as an index into
+    /// [`Display::spans`].
+    pub span: Option<usize>,
+}
+
+/// The fonts for Markdown's faces, beside the regular one: any may be
+/// missing, and is then drawn from the regular face (see
+/// [`GlyphStyle::synthetic`]).
+#[derive(Debug, Clone, Default)]
+pub struct Faces {
+    pub bold: Option<Arc<Font>>,
+    pub italic: Option<Arc<Font>>,
+    pub bold_italic: Option<Arc<Font>>,
 }
 
 pub struct Display {
@@ -152,6 +186,11 @@ pub struct Display {
     /// the rest below their lines (for what the host draws over them, as
     /// an equation set from its TeX).
     room: std::collections::HashMap<usize, i64>,
+    /// The fonts for bold and italic.
+    faces: Faces,
+    /// The Markdown spans of the text as set, in byte offsets into the
+    /// whole text, paragraph by paragraph.
+    spans: Vec<Span>,
 }
 
 /// How a document's paragraphs are set, kind by kind.
@@ -321,7 +360,20 @@ impl Display {
             hold: None,
             ornament_before: false,
             room: std::collections::HashMap::new(),
+            faces: Faces::default(),
+            spans: Vec::new(),
         }
+    }
+
+    /// The fonts for bold and italic, for the next [`Display::set`].
+    pub fn set_faces(&mut self, faces: Faces) {
+        self.faces = faces;
+    }
+
+    /// The Markdown spans of the text as set (bold, italic, links), in
+    /// byte offsets into the whole text, in the order they start.
+    pub fn spans(&self) -> &[Span] {
+        &self.spans
     }
 
     /// How every paragraph's lines sit across the width, for the next
@@ -571,6 +623,7 @@ impl Display {
             line_height: self.line_height,
         };
         let mut lines: Vec<Line> = Vec::new();
+        let mut spans: Vec<Span> = Vec::new();
         let mut top = 0i64;
         let mut start = 0usize;
         for (k, text) in text.split('\n').enumerate() {
@@ -634,10 +687,40 @@ impl Display {
                 .collect();
             let base = bidi::base(text);
             let levels = bidi::levels(text, &within);
-            let runs = [Run {
-                len: text.len(),
-                style,
-            }];
+            // Markdown's marks, in prose: bold and italic runs in their
+            // faces, markers and link text as they are.
+            let marked = matches!(kind, Kind::Text | Kind::Quote | Kind::Heading(_));
+            let found = if marked { inline::spans(text) } else { Vec::new() };
+            let first_span = spans.len();
+            spans.extend(found.iter().map(|s| Span {
+                range: start + s.range.start..start + s.range.end,
+                markers: s.markers.iter().map(|m| start + m.start..start + m.end).collect(),
+                url: s.url.as_ref().map(|u| start + u.start..start + u.end),
+                ..s.clone()
+            }));
+            let styled = inline::styled(text, &found);
+            let face_font = |f: Face| match f {
+                Face::Regular => None,
+                Face::Bold => self.faces.bold.as_deref(),
+                Face::Italic => self.faces.italic.as_deref(),
+                Face::BoldItalic => self.faces.bold_italic.as_deref(),
+            };
+            let runs: Vec<Run> = styled
+                .iter()
+                .map(|r| Run {
+                    len: r.len,
+                    style: TextStyle { font: face_font(r.face).unwrap_or(style.font), ..style },
+                })
+                .collect();
+            // The innermost span a byte of this paragraph is in.
+            let span_at = |b: usize| {
+                found
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.range.contains(&b))
+                    .min_by_key(|(_, s)| s.range.len())
+                    .map(|(i, _)| first_span + i)
+            };
             let kept = match &self.hold {
                 Some(h) if h.paragraph == k => h.ends.as_slice(),
                 _ => &[],
@@ -705,12 +788,27 @@ impl Display {
                             ..*g
                         })
                         .collect(),
+                    styles: line
+                        .glyphs
+                        .iter()
+                        .map(|g| {
+                            let r = styled.get(g.run).copied().unwrap_or(styled[0]);
+                            GlyphStyle {
+                                face: if g.font == 0 { r.face } else { Face::Regular },
+                                synthetic: g.font == 0 && r.face != Face::Regular && face_font(r.face).is_none(),
+                                marker: r.marker,
+                                link: r.link,
+                                span: span_at(g.cluster),
+                            }
+                        })
+                        .collect(),
                 });
             }
             top += set.height.max(self.room.get(&k).copied().unwrap_or(0));
             start += text.len();
         }
         self.lines = lines;
+        self.spans = spans;
         self.height = top;
     }
 
