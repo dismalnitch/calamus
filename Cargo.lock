@@ -384,6 +384,7 @@ name = "calamus-ffi"
 version = "0.1.0"
 dependencies = [
  "calamus",
+ "calamus-math",
  "thiserror 2.0.21",
  "uniffi",
 ]
