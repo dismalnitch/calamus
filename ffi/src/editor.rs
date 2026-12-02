@@ -154,6 +154,37 @@ pub struct EditLine {
     /// The size the line's text is set at, in points: a heading's is
     /// larger than the editor's.
     pub size: f64,
+    /// How far on each glyph moves the pen, in points.
+    pub glyph_advances: Vec<f64>,
+    /// How each glyph is drawn beyond its font, as bits of `GLYPH_*`: its
+    /// face (when `glyph_fonts[i]` is 0, the glyph is from that face's
+    /// font, or with `GLYPH_SYNTHETIC` the regular font slanted or
+    /// thickened), and whether it's a Markdown marker or link text.
+    pub glyph_styles: Vec<u8>,
+    /// The span each glyph is in, as an index into `spans`; -1 for none.
+    pub glyph_spans: Vec<i32>,
+    /// The Markdown spans on the line (bold, italic, links), whole, in
+    /// UTF-16 offsets into the text: a marker is drawn plainly while the
+    /// cursor is in its span, faintly otherwise.
+    pub spans: Vec<EditRange>,
+}
+
+/// Glyph style bits ([`EditLine::glyph_styles`]).
+pub const GLYPH_BOLD: u8 = 1;
+pub const GLYPH_ITALIC: u8 = 2;
+pub const GLYPH_SYNTHETIC: u8 = 4;
+pub const GLYPH_MARKER: u8 = 8;
+pub const GLYPH_LINK: u8 = 16;
+
+/// A Markdown mark the editor can put on the selection, or take off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EditMark {
+    /// `**strong**`: ⌘B.
+    Strong,
+    /// `*emphasis*`: ⌘I.
+    Emphasis,
+    /// `[text](url)`: ⌘K.
+    Link,
 }
 
 /// What a paragraph of a document is.
@@ -783,20 +814,95 @@ impl CalamusEditor {
     // Drawing and layout
 
     pub fn lines(&self) -> Vec<EditLine> {
-        self.editor()
-            .lines()
+        use calamus::inline::Face;
+        let e = self.editor();
+        let all = e.display().spans();
+        e.lines()
             .iter()
-            .map(|l| EditLine {
-                top: pt(l.top),
-                height: pt(l.height),
-                baseline: pt(l.baseline),
-                glyph_ids: l.glyphs.iter().map(|g| g.id).collect(),
-                glyph_x: l.glyphs.iter().map(|g| pt(g.x)).collect(),
-                glyph_y: l.glyphs.iter().map(|g| pt(g.y)).collect(),
-                glyph_fonts: l.glyphs.iter().map(|g| g.font as u32).collect(),
-                size: pt(l.size),
+            .map(|l| {
+                // The spans on this line, each once.
+                let mut on: Vec<usize> = Vec::new();
+                let glyph_spans = l
+                    .styles
+                    .iter()
+                    .map(|g| match g.span {
+                        Some(k) => {
+                            let i = on.iter().position(|&o| o == k).unwrap_or_else(|| {
+                                on.push(k);
+                                on.len() - 1
+                            });
+                            i as i32
+                        }
+                        None => -1,
+                    })
+                    .collect();
+                EditLine {
+                    top: pt(l.top),
+                    height: pt(l.height),
+                    baseline: pt(l.baseline),
+                    glyph_ids: l.glyphs.iter().map(|g| g.id).collect(),
+                    glyph_x: l.glyphs.iter().map(|g| pt(g.x)).collect(),
+                    glyph_y: l.glyphs.iter().map(|g| pt(g.y)).collect(),
+                    glyph_fonts: l.glyphs.iter().map(|g| g.font as u32).collect(),
+                    size: pt(l.size),
+                    glyph_advances: l.glyphs.iter().map(|g| pt(g.advance)).collect(),
+                    glyph_styles: l
+                        .styles
+                        .iter()
+                        .map(|g| {
+                            let face = match g.face {
+                                Face::Regular => 0,
+                                Face::Bold => GLYPH_BOLD,
+                                Face::Italic => GLYPH_ITALIC,
+                                Face::BoldItalic => GLYPH_BOLD | GLYPH_ITALIC,
+                            };
+                            face | if g.synthetic { GLYPH_SYNTHETIC } else { 0 }
+                                | if g.marker { GLYPH_MARKER } else { 0 }
+                                | if g.link { GLYPH_LINK } else { 0 }
+                        })
+                        .collect(),
+                    glyph_spans,
+                    spans: on
+                        .iter()
+                        .map(|&k| units(&e, Range { start: all[k].range.start, end: all[k].range.end }))
+                        .collect(),
+                }
             })
             .collect()
+    }
+
+    // Markdown's inline marks
+
+    /// The fonts for bold, italic and both. Any left out is drawn from
+    /// the regular font (see `GLYPH_SYNTHETIC`).
+    pub fn set_faces(
+        &self,
+        bold: Option<Arc<EditorFont>>,
+        italic: Option<Arc<EditorFont>>,
+        bold_italic: Option<Arc<EditorFont>>,
+    ) {
+        self.editor().set_faces(calamus::display::Faces {
+            bold: bold.map(|f| f.font.clone()),
+            italic: italic.map(|f| f.font.clone()),
+            bold_italic: bold_italic.map(|f| f.font.clone()),
+        });
+    }
+
+    /// The url of the link at UTF-16 offset `at`, if it's in one.
+    pub fn link_at(&self, at: u32) -> Option<String> {
+        let e = self.editor();
+        let b = e.from_utf16(at as usize);
+        e.link_at(b)
+    }
+
+    /// Put `mark` on the selection, or take it off if the selection is
+    /// already inside one: ⌘B, ⌘I, ⌘K.
+    pub fn toggle_mark(&self, mark: EditMark) {
+        self.editor().toggle_mark(match mark {
+            EditMark::Strong => calamus::inline::Mark::Strong,
+            EditMark::Emphasis => calamus::inline::Mark::Emphasis,
+            EditMark::Link => calamus::inline::Mark::Link,
+        });
     }
 
     /// The lines' heights added up, in points.

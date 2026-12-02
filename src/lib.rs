@@ -3,6 +3,7 @@ pub mod buffer;
 pub mod caret;
 pub mod display;
 pub mod ink;
+pub mod inline;
 pub mod layout;
 pub mod units;
 

@@ -24,6 +24,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
 
     private let editor: CalamusEditor?
     private let fonts: [CTFont]
+    /// Bold, italic and bold italic, where the typeface has them.
+    private let faceFonts: [CTFont?]
     private var lines: [EditLine] = []
     /// The text last handed in from outside, or last reported out.
     private var synced: String
@@ -121,6 +123,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         self.lineHeight = lineHeight
         let loaded = CalamusFonts.load(typeface)
         fonts = loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, size, nil) }
+        let faces = CalamusFaces(typeface)
+        faceFonts = faces.fonts(size: size)
         editor = loaded.first.map { first in
             CalamusEditor.open(
                 history: history ?? Data(), writer: writer,
@@ -129,6 +133,7 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         }
         synced = text
         super.init(frame: .zero)
+        if let editor { faces.apply(to: editor) }
         // Ink drawn elsewhere (the iPad) shows here; drawing it here comes later.
         if let ink, let editor { _ = editor.setInk(bytes: ink) }
         if document, let editor {
@@ -542,6 +547,29 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         interpretKeyEvents([event])
     }
 
+    /// Command-B, I and K: `**`, `*` or a link round the selection, or off
+    /// it.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              let key = event.charactersIgnoringModifiers?.lowercased() else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let mark: EditMark? = switch key {
+        case "b": .strong
+        case "i": .emphasis
+        case "k": .link
+        default: nil
+        }
+        guard let mark else { return super.performKeyEquivalent(with: event) }
+        change { $0.toggleMark(mark: mark) }
+        return true
+    }
+
+    @objc private func openLink(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) }
+    }
+
     override func doCommand(by selector: Selector) {
         guard let editor else { return }
         let s = editor.selection()
@@ -666,6 +694,12 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
             needsDisplay = true
         }
         guard let place = place(at: event) else { return }
+        // Command-click on a link opens it.
+        if event.modifierFlags.contains(.command),
+           let url = editor.linkAt(at: place.offset).flatMap(CalamusInline.url) {
+            NSWorkspace.shared.open(url)
+            return
+        }
         goalX = nil
         if event.clickCount >= 2 {
             let unit: EditUnit = event.clickCount == 2 ? .word : .paragraph
@@ -715,6 +749,11 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
             return menu
         }
         let menu = NSMenu()
+        if let at = place(at: event), let url = editor?.linkAt(at: at.offset).flatMap(CalamusInline.url) {
+            let open = menu.addItem(withTitle: "Open Link", action: #selector(openLink(_:)), keyEquivalent: "")
+            open.representedObject = url
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "")
@@ -784,26 +823,16 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
                 ctx.strokePath()
             }
         }
-        ctx.setFillColor(NSColor(CalamusStyle.text).cgColor)
-        ctx.textMatrix = .identity
-        for line in lines {
-            for f in fonts.indices {
-                var glyphs: [CGGlyph] = []
-                var positions: [CGPoint] = []
-                for i in line.glyphIds.indices where Int(line.glyphFonts[i]) == f {
-                    glyphs.append(line.glyphIds[i])
-                    positions.append(CGPoint(x: line.glyphX[i], y: -line.glyphY[i]))
-                }
-                guard !glyphs.isEmpty else { continue }
-                ctx.saveGState()
-                ctx.translateBy(x: 0, y: line.baseline)
-                ctx.scaleBy(x: 1, y: -1)
-                // A heading's line is set larger than the rest.
-                let font = line.size == size ? fonts[f] : CTFontCreateCopyWithAttributes(fonts[f], line.size, nil, nil)
-                CTFontDrawGlyphs(font, glyphs, positions, glyphs.count, ctx)
-                ctx.restoreGState()
-            }
-        }
+        let text = NSColor(CalamusStyle.text)
+        CalamusInline.draw(
+            lines, fonts: fonts, faces: faceFonts, size: size,
+            selection: isFocused ? selection : nil,
+            colors: CalamusInlineColors(
+                text: text.cgColor,
+                faint: text.withAlphaComponent(0.28).cgColor,
+                marker: text.withAlphaComponent(0.55).cgColor,
+                link: accent.cgColor),
+            in: ctx)
         // Ink on the text, over it.
         CalamusInk.draw(strokes, in: ctx)
         // Picked ink, boxed.

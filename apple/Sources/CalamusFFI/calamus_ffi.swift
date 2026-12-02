@@ -791,6 +791,11 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     
     func lines()  -> [EditLine]
     
+    /**
+     * The url of the link at UTF-16 offset `at`, if it's in one.
+     */
+    func linkAt(at: UInt32)  -> String?
+    
     func marked()  -> EditRange?
     
     /**
@@ -879,6 +884,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * change what a paragraph is.
      */
     func setDocument(on: Bool) 
+    
+    /**
+     * The fonts for bold, italic and both. Any left out is drawn from
+     * the regular font (see `GLYPH_SYNTHETIC`).
+     */
+    func setFaces(bold: EditorFont?, italic: EditorFont?, boldItalic: EditorFont?) 
     
     /**
      * Replaces the strokes with those in `bytes` (from `ink`). `false`,
@@ -971,6 +982,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * The text in `range`.
      */
     func textIn(range: EditRange)  -> String
+    
+    /**
+     * Put `mark` on the selection, or take it off if the selection is
+     * already inside one: ⌘B, ⌘I, ⌘K.
+     */
+    func toggleMark(mark: EditMark) 
     
     /**
      * Takes back the writer's latest step (a run of typing, a stroke, an
@@ -1383,6 +1400,19 @@ open func lines() -> [EditLine]  {
 })
 }
     
+    /**
+     * The url of the link at UTF-16 offset `at`, if it's in one.
+     */
+open func linkAt(at: UInt32) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_link_at(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(at),uniffiCallStatus
+    )
+})
+}
+    
 open func marked() -> EditRange?  {
     return try!  FfiConverterOptionTypeEditRange.lift(try! rustCall() {
         uniffiCallStatus in
@@ -1587,6 +1617,21 @@ open func setDocument(on: Bool)  {try! rustCall() {
     uniffi_calamus_ffi_fn_method_calamuseditor_set_document(
             self.uniffiCloneHandle(),
         FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The fonts for bold, italic and both. Any left out is drawn from
+     * the regular font (see `GLYPH_SYNTHETIC`).
+     */
+open func setFaces(bold: EditorFont?, italic: EditorFont?, boldItalic: EditorFont?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_faces(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeEditorFont.lower(bold),
+        FfiConverterOptionTypeEditorFont.lower(italic),
+        FfiConverterOptionTypeEditorFont.lower(boldItalic),uniffiCallStatus
     )
 }
 }
@@ -1798,6 +1843,19 @@ open func textIn(range: EditRange) -> String  {
         FfiConverterTypeEditRange_lower(range),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Put `mark` on the selection, or take it off if the selection is
+     * already inside one: ⌘B, ⌘I, ⌘K.
+     */
+open func toggleMark(mark: EditMark)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_toggle_mark(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeEditMark_lower(mark),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2127,6 +2185,27 @@ public struct EditLine: Equatable, Hashable {
      * larger than the editor's.
      */
     public var size: Double
+    /**
+     * How far on each glyph moves the pen, in points.
+     */
+    public var glyphAdvances: [Double]
+    /**
+     * How each glyph is drawn beyond its font, as bits of `GLYPH_*`: its
+     * face (when `glyph_fonts[i]` is 0, the glyph is from that face's
+     * font, or with `GLYPH_SYNTHETIC` the regular font slanted or
+     * thickened), and whether it's a Markdown marker or link text.
+     */
+    public var glyphStyles: Data
+    /**
+     * The span each glyph is in, as an index into `spans`; -1 for none.
+     */
+    public var glyphSpans: [Int32]
+    /**
+     * The Markdown spans on the line (bold, italic, links), whole, in
+     * UTF-16 offsets into the text: a marker is drawn plainly while the
+     * cursor is in its span, faintly otherwise.
+     */
+    public var spans: [EditRange]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2134,7 +2213,24 @@ public struct EditLine: Equatable, Hashable {
         /**
          * The size the line's text is set at, in points: a heading's is
          * larger than the editor's.
-         */size: Double) {
+         */size: Double, 
+        /**
+         * How far on each glyph moves the pen, in points.
+         */glyphAdvances: [Double], 
+        /**
+         * How each glyph is drawn beyond its font, as bits of `GLYPH_*`: its
+         * face (when `glyph_fonts[i]` is 0, the glyph is from that face's
+         * font, or with `GLYPH_SYNTHETIC` the regular font slanted or
+         * thickened), and whether it's a Markdown marker or link text.
+         */glyphStyles: Data, 
+        /**
+         * The span each glyph is in, as an index into `spans`; -1 for none.
+         */glyphSpans: [Int32], 
+        /**
+         * The Markdown spans on the line (bold, italic, links), whole, in
+         * UTF-16 offsets into the text: a marker is drawn plainly while the
+         * cursor is in its span, faintly otherwise.
+         */spans: [EditRange]) {
         self.top = top
         self.height = height
         self.baseline = baseline
@@ -2143,6 +2239,10 @@ public struct EditLine: Equatable, Hashable {
         self.glyphY = glyphY
         self.glyphFonts = glyphFonts
         self.size = size
+        self.glyphAdvances = glyphAdvances
+        self.glyphStyles = glyphStyles
+        self.glyphSpans = glyphSpans
+        self.spans = spans
     }
 
     
@@ -2168,7 +2268,11 @@ public struct FfiConverterTypeEditLine: FfiConverterRustBuffer {
                 glyphX: FfiConverterSequenceDouble.read(from: &buf), 
                 glyphY: FfiConverterSequenceDouble.read(from: &buf), 
                 glyphFonts: FfiConverterSequenceUInt32.read(from: &buf), 
-                size: FfiConverterDouble.read(from: &buf)
+                size: FfiConverterDouble.read(from: &buf), 
+                glyphAdvances: FfiConverterSequenceDouble.read(from: &buf), 
+                glyphStyles: FfiConverterData.read(from: &buf), 
+                glyphSpans: FfiConverterSequenceInt32.read(from: &buf), 
+                spans: FfiConverterSequenceTypeEditRange.read(from: &buf)
         )
     }
 
@@ -2181,6 +2285,10 @@ public struct FfiConverterTypeEditLine: FfiConverterRustBuffer {
         FfiConverterSequenceDouble.write(value.glyphY, into: &buf)
         FfiConverterSequenceUInt32.write(value.glyphFonts, into: &buf)
         FfiConverterDouble.write(value.size, into: &buf)
+        FfiConverterSequenceDouble.write(value.glyphAdvances, into: &buf)
+        FfiConverterData.write(value.glyphStyles, into: &buf)
+        FfiConverterSequenceInt32.write(value.glyphSpans, into: &buf)
+        FfiConverterSequenceTypeEditRange.write(value.spans, into: &buf)
     }
 }
 
@@ -3092,6 +3200,91 @@ public func FfiConverterTypeEditKind_lower(_ value: EditKind) -> RustBuffer {
 
 
 /**
+ * A Markdown mark the editor can put on the selection, or take off.
+ */
+
+public enum EditMark: Equatable, Hashable {
+    
+    /**
+     * `**strong**`: ⌘B.
+     */
+    case strong
+    /**
+     * `*emphasis*`: ⌘I.
+     */
+    case emphasis
+    /**
+     * `[text](url)`: ⌘K.
+     */
+    case link
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EditMark: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditMark: FfiConverterRustBuffer {
+    typealias SwiftType = EditMark
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditMark {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .strong
+        
+        case 2: return .emphasis
+        
+        case 3: return .link
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EditMark, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .strong:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .emphasis:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .link:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditMark_lift(_ buf: RustBuffer) throws -> EditMark {
+    return try FfiConverterTypeEditMark.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditMark_lower(_ value: EditMark) -> RustBuffer {
+    return FfiConverterTypeEditMark.lower(value)
+}
+
+
+
+/**
  * How a document's paragraphs are set, kind by kind.
  */
 
@@ -3615,6 +3808,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeEditorFont: FfiConverterRustBuffer {
+    typealias SwiftType = EditorFont?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeEditorFont.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeEditorFont.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeEditPlace: FfiConverterRustBuffer {
     typealias SwiftType = EditPlace?
 
@@ -3705,6 +3922,31 @@ fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [Int32]
+
+    public static func write(_ value: [Int32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Int32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Int32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterInt32.read(from: &buf))
         }
         return seq
     }
@@ -3805,6 +4047,31 @@ fileprivate struct FfiConverterSequenceTypeEditLine: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeEditLine.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEditRange: FfiConverterRustBuffer {
+    typealias SwiftType = [EditRange]
+
+    public static func write(_ value: [EditRange], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditRange.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditRange] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditRange]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditRange.read(from: &buf))
         }
         return seq
     }
@@ -4008,6 +4275,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_lines() != 58292) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_link_at() != 20931) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_marked() != 20149) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4051,6 +4321,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_document() != 8941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_faces() != 50459) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_ink() != 7433) {
@@ -4099,6 +4372,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_text_in() != 37120) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_toggle_mark() != 56724) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_undo() != 35180) {
