@@ -2508,6 +2508,23 @@ mod tests {
     }
 
     #[test]
+    fn brill_centres_an_ornament_with_room_around_it() {
+        let e = brill(&format!("\n{LONG}\n❦\n{LONG}"), Retypeset::EveryKey);
+        let line = |p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().clone();
+        let em = e.lines()[0].size;
+        let fleuron = line(2);
+        let width = e.width();
+        let mid = fleuron.glyphs[0].x + fleuron.glyphs[0].advance / 2;
+        assert!((mid - width / 2).abs() < 2 * PT, "centred: {mid} of {width}");
+        let last_before = e.lines().iter().filter(|l| l.paragraph == 1).last().unwrap().clone();
+        assert!(fleuron.top - (last_before.top + last_before.height) >= em, "room above");
+        let after = line(3);
+        assert!(after.top - (fleuron.top + fleuron.height) >= em, "room below");
+        // Not indented after it, as after a break.
+        assert_eq!(after.glyphs[0].x, 0);
+    }
+
+    #[test]
     fn the_plain_preset_indents_nothing() {
         let e = document(&format!("\n{LONG}\n{LONG}"));
         assert!(e.lines().iter().all(|l| l.glyphs.first().is_none_or(|g| g.x == 0)));

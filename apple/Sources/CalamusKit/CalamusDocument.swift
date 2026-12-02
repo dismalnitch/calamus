@@ -100,6 +100,20 @@ public final class DocumentHandle {
         }
     }
 
+    /// Replace paragraphs `from` with `text` (which may hold breaks), as
+    /// one change, and put the caret after it.
+    public func replace(_ from: ClosedRange<Int>, with text: String) {
+        guard blocks.indices.contains(from.lowerBound), blocks.indices.contains(from.upperBound) else { return }
+        view?.replaceBlocks(EditRange(start: blocks[from.lowerBound].range.start, end: blocks[from.upperBound].range.end),
+                            with: text)
+    }
+
+    /// Replace the text in `range` (UTF-16, breaks and all) with `text`, as
+    /// one change, and put the caret after it.
+    public func replace(_ range: EditRange, with text: String) {
+        view?.replaceBlocks(range, with: text)
+    }
+
     /// Take a paragraph out, break and all.
     public func remove(_ block: EditBlock) {
         view?.removeBlock(block)
