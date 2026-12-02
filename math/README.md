@@ -12,6 +12,10 @@ strokes and fills. The same drawing on every platform.
   points from the top-left, y down, with the first baseline.
 - **TeX in** (`src/tex/`): LaTeX math to Typst's by MiTeX, set in MiTeX's
   scope (bundled as `@calamus/mitex`).
+- **TeX out** (`src/tex/out.rs`): Typst math (MiTeX's, or as people write
+  it) back to LaTeX, by Typst's syntax tree and MiTeX's spec read
+  backwards. The corpus (`tests/corpus/`) goes TeX, Typst, TeX and sets
+  the same to a hundredth of a point.
 
 Size and speed of embedding Typst: Ganderworks/postillae#108.
 

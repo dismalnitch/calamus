@@ -9,7 +9,7 @@
 //! the same on every platform.
 //!
 //! An equation is written in Typst's math syntax ([`set`]); TeX comes in
-//! through [`tex`] and goes back out the same way.
+//! through [`tex::to_typst`] and goes back out by [`tex::to_tex`].
 
 mod draw;
 mod packages;

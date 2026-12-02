@@ -10,11 +10,14 @@ use std::sync::LazyLock;
 use mitex_spec::CommandSpec;
 
 mod mitex;
+mod out;
+
+pub use out::to_tex;
 
 /// The commands MiTeX knows and what each becomes: generated from the
 /// scope we bundle, so they agree (see `mitex_spec_is_current`).
 pub(crate) static SPEC_BYTES: &[u8] = include_bytes!("../../packages/mitex/spec.rkyv");
-static SPEC: LazyLock<CommandSpec> = LazyLock::new(|| CommandSpec::from_bytes(SPEC_BYTES));
+pub(crate) static SPEC: LazyLock<CommandSpec> = LazyLock::new(|| CommandSpec::from_bytes(SPEC_BYTES));
 
 /// LaTeX math (what goes between the dollar signs, or in an equation
 /// environment) as Typst math, for MiTeX's scope ([`SCOPE`]).
