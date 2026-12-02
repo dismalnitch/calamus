@@ -30,6 +30,8 @@ A row can carry several. **H S** rows are the ones a scholar's editor has to han
 | Uyghur | A S | Naskh | Vowels as letters, some with hamza seats; **hyphenates at line ends**, unlike the rest; lam-alef required. |
 | Syriac (Classical) | S, m | Estrangela, Serto, East Syriac | See "Other joining scripts" below. |
 
+**Tested** (`tests/it/layout/quran.rs`): the Quran's marks and signs in Amiri Quran and Noto Naskh Arabic, and Nastaliq's sloping words in Noto Nastaliq Urdu. The glyphs are there and placed; whether the page reads right is for a reader to say.
+
 **Uyghur hyphenation** contradicts the "no hyphenation" rule for the script as a whole. It needs its own decision.
 
 ## Dialects of Arabic
@@ -153,14 +155,31 @@ These are not Arabic script but join the same way, and Unicode's joining data co
 | Old Sogdian | | H S | Letters stand apart; nothing to join. Tested. |
 | Phags-pa | | H S | Vertical only. Waits with Mongolian. |
 
-## Related but out of scope
+## Right to left, letters apart
+
+Nothing for this crate to do: these need direction and a font. `tests/it/layout/apart.rs` runs each through the typesetter in its Noto face, and all pass.
+
+| Script | Marks | Notes |
+|---|---|---|
+| Thaana (Dhivehi) | A | The Maldives' national script. Vowels are marks on letters; tested. |
+| Samaritan | m L S | Liturgical. Vowel and accent marks; tested. |
+| Yezidi | m L | Recently revived. |
+| Mende Kikakui | L | Sierra Leone; nearly gone. |
+| Phoenician, Imperial Aramaic, Nabataean, Palmyrene, Hatran, Elymaic | H S | The Aramaic family. |
+| Old South Arabian, Old North Arabian | H S | |
+| Avestan, Inscriptional Pahlavi, Inscriptional Parthian | H S | Avestan is still used in Zoroastrian liturgy. |
+| Kharoshthi | H S | Gandhari Buddhist texts. Consonants stack and vowels are marks; both tested. |
+| Old Turkic, Old Hungarian | H S | Old Hungarian has a hobbyist revival. |
+| Lydian, Cypriot, Meroitic | H S | |
+| Garay (Wolof) | m L | No Noto face at the pinned commit. Untested. |
+
+## Out of scope
 
 | Script | Why |
 |---|---|
 | Coptic | Derived from Greek, runs left to right, letters don't join. |
-| Hebrew, Samaritan | Right to left but unjoined; the Hebrew work covers Hebrew. Judeo-Arabic and Judeo-Persian are Hebrew script. |
-| Imperial Aramaic, Nabataean, Palmyrene, Hatran, Phoenician | Aramaic family, right to left, unjoined in Unicode. Scholarly only. Nothing for this crate to do beyond direction. |
-| Thaana (Dhivehi) | Right to left, unjoined. |
+| Hebrew | The Hebrew work covers it. Judeo-Arabic and Judeo-Persian are Hebrew script. |
+| Egyptian hieroglyphs, Etruscan, early Greek | Often written right to left, but left to right in Unicode. They'd need a way to override direction by hand, which calamus doesn't have. |
 
 ## A first cut
 

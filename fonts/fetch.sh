@@ -1,7 +1,8 @@
 #!/bin/sh
 # Download the test fonts too big to keep in git: Noto for the scripts font
-# fallback is tested on and for every script whose letters join as Arabic's
-# do, and Unicode's Last Resort font. They land in
+# fallback is tested on, for every script whose letters join as Arabic's
+# do and every other that runs right to left; Amiri and Amiri Quran
+# (aliftype's) for Arabic and the Quran; and Unicode's Last Resort font. They land in
 # fonts/fetched/ (git-ignored), each checked against its SHA-256, so every
 # machine tests against the same bytes. Files already there and correct are
 # left alone, so running this again costs nothing.
@@ -21,6 +22,7 @@ mkdir -p "$dir"
 
 noto=https://raw.githubusercontent.com/notofonts/notofonts.github.io/4cf78353cd1668040ba8efa13029cd910fcdf9e2/fonts
 cjk=https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/Japanese
+amiri=https://raw.githubusercontent.com/aliftype/amiri/1.003/fonts
 resort=https://github.com/unicode-org/last-resort-font/releases/download/18.000
 
 # name, SHA-256, where from
@@ -43,6 +45,31 @@ NotoSansChorasmian-Regular.ttf 9d5a0971077f541748b88fa93f8a01c21f6089aaf7fe446b6
 NotoSansNKo-Regular.ttf c756efb2c40f754107d76fa4e401fc3b8b7edec5cc65db549d3d0236ac6d08a1 $noto/NotoSansNKo/hinted/ttf
 NotoSansAdlam-Regular.ttf 4b51541536a7b28142a4571c16dc56e386c05f345ac9739ef8599d8ad4ed5e54 $noto/NotoSansAdlam/hinted/ttf
 NotoSansHanifiRohingya-Regular.ttf ce453eaf8807a9a410cdc2ebeb7ae009e90b9e611342ac239aa59b794bdcefdb $noto/NotoSansHanifiRohingya/hinted/ttf
+NotoNaskhArabic-Regular.ttf 6f0a92031367b2f5a2078fe9d24f3433122b61a0bad57c423aad8f3c39aa2e6e $noto/NotoNaskhArabic/hinted/ttf
+NotoNastaliqUrdu-Regular.ttf 4d05b6821862ca1f3c80c47c80a352b47dd349ab73814f60e377eea311e0e42c $noto/NotoNastaliqUrdu/hinted/ttf
+AmiriQuran.ttf 5594121cfcd33d05ea4635b7908d15c0eced0c91aa06469a95354b3369ca2949 $amiri
+Amiri-Regular.ttf f810bbd1448031169f237a0de429300bf249d67739800edc3a8587abaed7ffb3 $amiri
+NotoSansPhoenician-Regular.ttf b878beb30d6cbd45eb3966e8409caa746ae1987c5fa9856d8e51a7ae36e82d80 $noto/NotoSansPhoenician/hinted/ttf
+NotoSansImperialAramaic-Regular.ttf 5b3bd3e7b17591a957bdb22fd411202e37badecabe6386a1b419e60116e3199f $noto/NotoSansImperialAramaic/hinted/ttf
+NotoSansNabataean-Regular.ttf 90e722ed5cbcb21996c73a8156d04474a8a0d465f1b90e77a2152f28cf630fd3 $noto/NotoSansNabataean/hinted/ttf
+NotoSansPalmyrene-Regular.ttf 8085c705fedb4a01ec4b9044fcf55fa2b389aaf89ac48894f14b538381cfd7b6 $noto/NotoSansPalmyrene/hinted/ttf
+NotoSansHatran-Regular.ttf b54b267ebfc38cc63bc233ef31af77c2c0ebcd00cbc49b38035c5923b12ba54f $noto/NotoSansHatran/hinted/ttf
+NotoSansElymaic-Regular.ttf 29571749fede39715b09cbadbfedcac089acf33475137a0aac7addd91d333181 $noto/NotoSansElymaic/hinted/ttf
+NotoSansOldSouthArabian-Regular.ttf b8e196d9c4f8b634aa599fd8914179df7a00dce5da61a69762931b0c9cbef603 $noto/NotoSansOldSouthArabian/hinted/ttf
+NotoSansOldNorthArabian-Regular.ttf 533c06d36744a09dc1df0c7bc4f3022a839cedc354446dca203fe0895317ea3d $noto/NotoSansOldNorthArabian/hinted/ttf
+NotoSansAvestan-Regular.ttf 8d10bb90dafaefe8d1258880b9ebf955edf62e48066e96be923dcc695a56d82d $noto/NotoSansAvestan/hinted/ttf
+NotoSansInscriptionalPahlavi-Regular.ttf 1776a4a688e99a5c9720058e798fb82775b5763d57553f8912ef0fed3433ccbc $noto/NotoSansInscriptionalPahlavi/hinted/ttf
+NotoSansInscriptionalParthian-Regular.ttf 70c2c24e5442cf4ae70af6b8274fccedc4807317fa7c3cf78272349c35bfb506 $noto/NotoSansInscriptionalParthian/hinted/ttf
+NotoSansOldTurkic-Regular.ttf 2bdea6041ab232cb5d88e719dac536d387b0830b690c83d4a501d06265d89d84 $noto/NotoSansOldTurkic/hinted/ttf
+NotoSansOldHungarian-Regular.ttf 18d354e16832c85da1cfbcc2a13f95f375955fcab69428b03b566d8ab26959e9 $noto/NotoSansOldHungarian/hinted/ttf
+NotoSansLydian-Regular.ttf 6dbc48fbf04ae04021c78273492dbab284eb8ffc2cd12fd3d0b61813b123162b $noto/NotoSansLydian/hinted/ttf
+NotoSansCypriot-Regular.ttf 0b276172afb0624c811c62daf4b8fb6ce3fa018fef94cbae59f4bbbae367988e $noto/NotoSansCypriot/hinted/ttf
+NotoSansMeroitic-Regular.ttf 2baf503fa5c041fd025493de311e45b8680c9f0bb471a8a2418aa4e47a4b7edb $noto/NotoSansMeroitic/hinted/ttf
+NotoSansThaana-Regular.ttf 7543935bdcef770c9d3dd54222651b29040e5ec82f3bc58542392b2c7a9cbd3c $noto/NotoSansThaana/hinted/ttf
+NotoSansSamaritan-Regular.ttf 430aa9e70b6c500c4267e9ecc5165d15bfefc761d86650101deeb7e07260d5ed $noto/NotoSansSamaritan/hinted/ttf
+NotoSansMendeKikakui-Regular.ttf 89496328e57ae33930d147127caf57edb3f23defa835f73ac3f0b1856e16a073 $noto/NotoSansMendeKikakui/hinted/ttf
+NotoSansKharoshthi-Regular.ttf 65962c55e28808d8677810f4afe9f3d7af57508a19632628376a34bb3ecfe0fb $noto/NotoSansKharoshthi/hinted/ttf
+NotoSerifYezidi-Regular.ttf fb30c28d72e2dd2468a848a2cb282b2781c9ae9b84a9e2e070673edcc4438f7d $noto/NotoSerifYezidi/hinted/ttf
 NotoSansCJKjp-Regular.otf 68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5 $cjk
 LastResortHE-Regular.ttf cb7c2262cb86a33e7bdfabd0a51746e738b0dd10924126c4530c414c5fc7e4b6 $resort
 "

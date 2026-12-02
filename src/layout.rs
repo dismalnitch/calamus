@@ -17,6 +17,8 @@
 //!    every line within the tolerance.
 //! 4. **Set** each line: place its glyphs, and for justified lines spread the
 //!    slack over its spaces, in proportion to their stretch (or shrink).
+//!    In a font told to ([`Font::lengthening`]), Arabic's joins take a
+//!    share of a line's stretch too, drawn as tatweels.
 //!    A line is as tall as the tallest text on it asks, as in CSS.
 //!
 //! # Units
@@ -71,6 +73,7 @@
 
 use std::ops::Range;
 
+pub use calamus_arabic::{Hand, Method};
 use demerits::{INFINITY, Item, Stretch};
 use rustybuzz::{Direction, Language, Script, ShapePlan, UnicodeBuffer};
 use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
@@ -88,6 +91,15 @@ pub struct Font {
     ascender: i32,
     descender: i32,
     private_use: bool,
+    lengthen: Option<Lengthen>,
+}
+
+/// How a font's joins lengthen to justify a line.
+#[derive(Debug, Clone, Copy)]
+struct Lengthen {
+    hand: Hand,
+    method: Method,
+    most: u32,
 }
 
 /// Why a font couldn't be loaded.
@@ -120,7 +132,7 @@ impl Font {
         let units_per_em = face.units_per_em();
         let ascender = i32::from(face.ascender());
         let descender = i32::from(face.descender());
-        Ok(Font { data, index, units_per_em, ascender, descender, private_use: false })
+        Ok(Font { data, index, units_per_em, ascender, descender, private_use: false, lengthen: None })
     }
 
     /// Let this font set private-use characters (U+E000 to U+F8FF, and
@@ -132,6 +144,31 @@ impl Font {
     /// the fonts tolege bundles don't.
     pub fn with_private_use(mut self) -> Font {
         self.private_use = true;
+        self
+    }
+
+    /// Let justified lines set in this font lengthen the joins between
+    /// Arabic (or Syriac) letters as well as the spaces between words: the
+    /// tatweel, or kashida. `hand` is the way of writing this font is,
+    /// which says which joins may lengthen and how good each is. No join
+    /// grows past `most` tatweels. Without this, as with
+    /// [`Method::None`], only spaces stretch.
+    ///
+    /// Each word lengthens at its one best join, which is glue to the line
+    /// breaker: it has stretch, never as much as a space's, and takes its
+    /// share of a line's slack with the spaces. The tatweels are shaped
+    /// into the word, so the font draws the join as it would a typed one,
+    /// and they belong to the letter before them: the text isn't changed.
+    /// A join grows a whole tatweel at a time: a line's joins put their
+    /// shares together and the best of them get the tatweels, never more
+    /// than half the slack on a line with spaces.
+    ///
+    /// [`Method::Stretch`] is set as [`Method::Repeat`] for now: drawing
+    /// one tatweel wider needs whoever draws the glyphs to scale one.
+    ///
+    /// Only a word set whole in this font, in one run, lengthens.
+    pub fn lengthening(mut self, hand: Hand, method: Method, most: u32) -> Font {
+        self.lengthen = (method != Method::None && most > 0).then_some(Lengthen { hand, method, most });
         self
     }
 
@@ -434,7 +471,8 @@ pub fn set_paragraph_keeping(
     // editor asks for it broken (`break_words`), so nothing typed is ever
     // out of sight.
     let limit = if break_words { line_widths.iter().copied().min().unwrap_or(0) } else { 0 };
-    let (items, spans, glyphs, parts) = itemize(text, runs, &ends, base, levels, keep_spaces, limit);
+    let justified = style.align == Align::Justified;
+    let (items, spans, mut shaper) = itemize(text, runs, &ends, base, levels, keep_spaces, limit, justified);
     let breaks = match kept_breaks(&items, &spans, line_widths, style.align, kept) {
         Some(breaks) => Ok(breaks),
         None => match style.align {
@@ -446,7 +484,7 @@ pub fn set_paragraph_keeping(
         },
     }
     .expect("itemize always ends the paragraph with a forced break");
-    let lines = set_lines(&items, &spans, &glyphs, &parts, &breaks, runs, style, line_widths, base);
+    let lines = set_lines(text, &items, &spans, &mut shaper, &breaks, runs, style, line_widths, base);
     let height = lines.last().map_or(0, |l| l.top + l.height);
     Paragraph { lines, height }
 }
@@ -663,17 +701,82 @@ impl<'a> Shaper<'a> {
 
     /// Shape `text[piece]` in run `r`'s font `font_index`.
     fn shape_in(&mut self, text: &str, piece: Range<usize>, r: usize, font_index: usize) {
+        let level = self.level(piece.start);
+        let start = piece.start;
+        self.shape_str(&text[piece.clone()], &text[..piece.start], &text[piece.end..], r, font_index, level, |c| start + c);
+    }
+
+    /// Shape `word`, a word of the text (all in run `r`'s font
+    /// `font_index`), with `count` tatweels in it at byte `at`, and return
+    /// the range of its glyphs. Each glyph's cluster is its place in the
+    /// text as it is, without the tatweels; a tatweel's is that of the
+    /// letter before it.
+    fn shape_lengthened(&mut self, text: &str, word: Range<usize>, at: usize, count: u32, r: usize, font_index: usize) -> Range<usize> {
+        let first = self.glyphs.len();
+        let tatweels = count as usize * calamus_arabic::TATWEEL.len_utf8();
+        let mut lengthened = String::with_capacity(word.len() + tatweels);
+        lengthened.push_str(&text[word.start..at]);
+        lengthened.extend(std::iter::repeat_n(calamus_arabic::TATWEEL, count as usize));
+        lengthened.push_str(&text[at..word.end]);
+        let level = self.level(word.start);
+        let (start, split) = (word.start, at - word.start);
+        // A tatweel is marked by a cluster past the text's end until its
+        // letter is known.
+        let unknown = usize::MAX;
+        self.shape_str(&lengthened, &text[..word.start], &text[word.end..], r, font_index, level, |c| {
+            if c < split {
+                start + c
+            } else if c < split + tatweels {
+                unknown
+            } else {
+                start + c - tatweels
+            }
+        });
+        let before = self.glyphs[first..].iter().map(|g| g.cluster).filter(|&c| c < at).max().unwrap_or(word.start);
+        for g in &mut self.glyphs[first..] {
+            if g.cluster == unknown {
+                g.cluster = before;
+            }
+        }
+        first..self.glyphs.len()
+    }
+
+    /// How wide run `r`'s font `font_index` draws `c`, or nothing if it
+    /// hasn't got it.
+    fn advance_of(&mut self, c: char, r: usize, font_index: usize) -> Option<i64> {
+        let style = self.runs[r].style;
+        let font = style.font_at(font_index);
+        let f = self.faced(font);
+        let face = &self.faces[f].face;
+        let advance = face.glyph_hor_advance(face.glyph_index(c)?)?;
+        Some(font.scale(i32::from(advance), style.size))
+    }
+
+    /// Shape `piece`, a stretch of the text at `level` or a copy of one
+    /// with tatweels in, in run `r`'s font `font_index`. `before` and
+    /// `after` are the text on either side. `cluster` turns a byte of
+    /// `piece` into the byte of the text it stands for.
+    #[allow(clippy::too_many_arguments)]
+    fn shape_str(
+        &mut self,
+        piece: &str,
+        before: &str,
+        after: &str,
+        r: usize,
+        font_index: usize,
+        level: u8,
+        cluster: impl Fn(usize) -> usize,
+    ) {
         let TextStyle { size, language, .. } = self.runs[r].style;
         let language = language.and_then(|tag| tag.parse::<Language>().ok());
         let font = self.runs[r].style.font_at(font_index);
         let f = self.faced(font);
         let mut buffer = self.buffer.take().unwrap_or_default();
-        buffer.push_str(&text[piece.clone()]);
-        buffer.set_pre_context(&text[..piece.start]);
-        buffer.set_post_context(&text[piece.end..]);
+        buffer.push_str(piece);
+        buffer.set_pre_context(before);
+        buffer.set_post_context(after);
         // Set right to left, the glyphs come out as they're drawn, from
         // the left: last cluster first.
-        let level = self.level(piece.start);
         let direction = if level % 2 == 1 { Direction::RightToLeft } else { Direction::LeftToRight };
         buffer.set_direction(direction);
         if let Some(language) = &language {
@@ -694,7 +797,7 @@ impl<'a> Shaper<'a> {
         self.glyphs.extend(shaped.glyph_infos().iter().zip(shaped.glyph_positions()).map(|(info, pos)| {
             Shaped {
                 id: u16::try_from(info.glyph_id).expect("glyph ids fit in 16 bits"),
-                cluster: piece.start + info.cluster as usize,
+                cluster: cluster(info.cluster as usize),
                 run: r,
                 font: font_index,
                 advance: font.scale(pos.x_advance, size),
@@ -714,6 +817,26 @@ impl<'a> Shaper<'a> {
 struct Span {
     glyphs: Range<usize>,
     end: usize,
+    /// For the glue of a join that may lengthen: where it is.
+    join: Option<Join>,
+}
+
+/// A join a line may lengthen (see [`Font::lengthening`]). Its glue comes
+/// two items after its word's box.
+#[derive(Debug, Clone)]
+struct Join {
+    /// The word's bytes of the text, and the byte in it the tatweels go in at.
+    word: Range<usize>,
+    at: usize,
+    /// How wide the font's tatweel is, and the most of them the join takes.
+    tatweel: i64,
+    most: u32,
+}
+
+/// Whether `c` is of a script whose joins [`calamus_arabic`] knows: Arabic
+/// and its supplements, and Syriac.
+fn may_lengthen(c: char) -> bool {
+    matches!(c, '\u{0600}'..='\u{077F}' | '\u{0860}'..='\u{08FF}')
 }
 
 /// Unicode's Default_Ignorable_Code_Point: joiners, variation selectors,
@@ -761,32 +884,34 @@ fn is_line_end(c: char) -> bool {
 }
 
 /// Turn the text into items, shaping it as it goes.
-fn itemize(
+#[allow(clippy::too_many_arguments)]
+fn itemize<'a>(
     text: &str,
-    runs: &[Run],
-    ends: &[usize],
+    runs: &'a [Run<'a>],
+    ends: &'a [usize],
     base: u8,
-    levels: &[u8],
+    levels: &'a [u8],
     keep_spaces: bool,
     limit: i64,
-) -> (Vec<Item>, Vec<Span>, Vec<Shaped>, Vec<usize>) {
+    justified: bool,
+) -> (Vec<Item>, Vec<Span>, Shaper<'a>) {
     let mut shaper = Shaper::new(runs, ends, base, levels);
     let mut items = Vec::new();
     let mut spans = Vec::new();
-    let mut push = |item: Item, glyphs: Range<usize>, end: usize| {
+    let mut push = |item: Item, glyphs: Range<usize>, end: usize, join: Option<Join>| {
         items.push(item);
-        spans.push(Span { glyphs, end });
+        spans.push(Span { glyphs, end, join });
     };
-    let end_of_paragraph = |push: &mut dyn FnMut(Item, Range<usize>, usize), at: usize, end: usize| {
+    let end_of_paragraph = |push: &mut dyn FnMut(Item, Range<usize>, usize, Option<Join>), at: usize, end: usize| {
         // The line is set at its natural width: TeX's \par.
-        push(Item::Penalty { width: 0, cost: INFINITY, flagged: false }, at..at, end);
-        push(Item::Glue { width: 0, stretch: Stretch::Infinite, shrink: 0 }, at..at, end);
-        push(Item::Penalty { width: 0, cost: -INFINITY, flagged: false }, at..at, end);
+        push(Item::Penalty { width: 0, cost: INFINITY, flagged: false }, at..at, end, None);
+        push(Item::Glue { width: 0, stretch: Stretch::Infinite, shrink: 0 }, at..at, end, None);
+        push(Item::Penalty { width: 0, cost: -INFINITY, flagged: false }, at..at, end, None);
     };
     if text.is_empty() {
         // An empty paragraph is one empty line.
         end_of_paragraph(&mut push, 0, 0);
-        return (items, spans, shaper.glyphs, shaper.parts);
+        return (items, spans, shaper);
     }
     let mut start = 0;
     for (end, opportunity) in linebreaks(text) {
@@ -810,15 +935,26 @@ fn itemize(
                 for cluster in text[start..content_end].graphemes(true) {
                     if at > start {
                         let g = shaper.glyphs.len();
-                        push(Item::Penalty { width: 0, cost: 1000, flagged: false }, g..g, at);
+                        push(Item::Penalty { width: 0, cost: 1000, flagged: false }, g..g, at, None);
                     }
                     let end = at + cluster.len();
                     let shaped = shaper.shape(text, at..end);
-                    push(Item::Box { width: width(&shaper.glyphs, &shaped) }, shaped, end);
+                    push(Item::Box { width: width(&shaper.glyphs, &shaped) }, shaped, end, None);
                     at = end;
                 }
             } else {
-                push(Item::Box { width: whole }, content, content_end);
+                let join = if justified { join_of(&mut shaper, text, start..content_end, &content, parts_before) } else { None };
+                push(Item::Box { width: whole }, content, content_end, None);
+                if let Some((join, stretch)) = join {
+                    // The join is glue inside the word: no width, no
+                    // break (glue breaks only straight after a box), and
+                    // its stretch. The empty box after it is the rest of
+                    // the word, so a space after still follows a box.
+                    let g = shaper.glyphs.len();
+                    push(Item::Penalty { width: 0, cost: INFINITY, flagged: false }, g..g, content_end, None);
+                    push(Item::Glue { width: 0, stretch: Stretch::Finite(stretch), shrink: 0 }, g..g, content_end, Some(join));
+                    push(Item::Box { width: 0 }, g..g, content_end, None);
+                }
             }
         }
         match opportunity {
@@ -837,7 +973,7 @@ fn itemize(
                     let hang = (content_end..space_end).all(|at| shaper.level(at) == base);
                     let spaces = shaper.shape(text, content_end..space_end);
                     let room = if hang { 0 } else { width(&shaper.glyphs, &spaces) };
-                    push(Item::Box { width: room }, spaces, space_end);
+                    push(Item::Box { width: room }, spaces, space_end, None);
                 }
                 end_of_paragraph(&mut push, shaper.glyphs.len(), end);
             }
@@ -845,7 +981,7 @@ fn itemize(
                 // TeX's interword glue: stretch a half, shrink a third.
                 let spaces = shaper.shape(text, content_end..space_end);
                 let w = width(&shaper.glyphs, &spaces);
-                push(Item::Glue { width: w, stretch: Stretch::Finite(w / 2), shrink: w / 3 }, spaces, end);
+                push(Item::Glue { width: w, stretch: Stretch::Finite(w / 2), shrink: w / 3 }, spaces, end, None);
             }
             BreakOpportunity::Allowed => {
                 // A break with no space: after a hyphen, a slash, between
@@ -854,12 +990,35 @@ fn itemize(
                 let hyphen = text[start..content_end].ends_with(['-', '\u{2010}']);
                 let cost = if hyphen { 50 } else { 0 };
                 let at = shaper.glyphs.len();
-                push(Item::Penalty { width: 0, cost, flagged: hyphen }, at..at, end);
+                push(Item::Penalty { width: 0, cost, flagged: hyphen }, at..at, end, None);
             }
         }
         start = end;
     }
-    (items, spans, shaper.glyphs, shaper.parts)
+    (items, spans, shaper)
+}
+
+/// The join `word` lengthens at, and its stretch, if its font lengthens
+/// joins and it has one. `content` is the word's glyphs, shaped since
+/// `parts_before` parts were.
+fn join_of(
+    shaper: &mut Shaper,
+    text: &str,
+    word: Range<usize>,
+    content: &Range<usize>,
+    parts_before: usize,
+) -> Option<(Join, i64)> {
+    // Shaped as one: one run, one font, one direction.
+    if shaper.parts.len() != parts_before + 1 || !text[word.clone()].contains(may_lengthen) {
+        return None;
+    }
+    let Shaped { run, font, .. } = *shaper.glyphs.get(content.start)?;
+    let Lengthen { hand, method, most } = shaper.runs[run].style.font_at(font).lengthen?;
+    let tatweel = shaper.advance_of(calamus_arabic::TATWEEL, run, font).filter(|&w| w > 0)?;
+    // Beside TeX's interword glue: a space stretches by half its width.
+    let space = shaper.advance_of(' ', run, font)? / 2;
+    let join = calamus_arabic::joins(&text[word.clone()], hand, method, space).into_iter().next()?;
+    Some((Join { at: word.start + join.at, word, tatweel, most }, join.stretch))
 }
 
 /// A stretch of a line's glyphs that stays together, in the order they're
@@ -901,10 +1060,10 @@ fn drawn_order(parts: &[Part], base: u8) -> Vec<usize> {
 
 #[allow(clippy::too_many_arguments)]
 fn set_lines(
+    text: &str,
     items: &[Item],
     spans: &[Span],
-    glyphs: &[Shaped],
-    shaped_parts: &[usize],
+    shaper: &mut Shaper,
     breaks: &[demerits::Break],
     runs: &[Run],
     style: &Style,
@@ -944,6 +1103,58 @@ fn set_lines(
             natural += width;
         }
 
+        // A line that stretches lengthens its joins first: together they
+        // take their share of the slack in whole tatweels, the best joins
+        // first, shaped into their words. `lengthened` is each such
+        // word's box and its new glyphs.
+        let stretches = style.align == Align::Justified && natural < width && stretch > 0 && !infinite;
+        let mut lengthened: Vec<(usize, Range<usize>)> = Vec::new();
+        let mut taken = 0;
+        let on_line: Vec<(usize, &Join, i64)> = (s..at)
+            .filter_map(|i| match (&spans[i].join, items[i]) {
+                (Some(join), Item::Glue { stretch: Stretch::Finite(y), .. }) => Some((i, join, y)),
+                _ => None,
+            })
+            .collect();
+        // The joins' stretch isn't the spaces', whatever they take of it.
+        stretch -= on_line.iter().map(|&(_, _, y)| y).sum::<i64>();
+        if stretches && !on_line.is_empty() {
+            let slack = width - natural;
+            let joins: Vec<calamus_arabic::Join> =
+                on_line.iter().map(|&(_, join, y)| calamus_arabic::Join { at: join.at, stretch: y }).collect();
+            // One tatweel's width and one limit for the line: its widest
+            // and its least. (They differ only between fonts or sizes.)
+            let tatweel = on_line.iter().map(|&(_, join, _)| join.tatweel).max().unwrap_or(0);
+            let most = on_line.iter().map(|&(_, join, _)| join.most).min().unwrap_or(0);
+            // A tatweel wider than one at a time isn't drawn yet, so
+            // either method is by whole tatweels.
+            let wanted = calamus_arabic::fill(&joins, Method::Repeat, slack, stretch, tatweel, most);
+            // With spaces on the line, the joins leave them at least half.
+            let room = if stretch > 0 { slack / 2 } else { slack };
+            for want in wanted {
+                let &(i, join, _) = on_line.iter().find(|&&(_, join, _)| join.at == want.at).expect("one of the line's");
+                let old = spans[i - 2].glyphs.clone();
+                let Shaped { run, font, .. } = shaper.glyphs[old.start];
+                let was: i64 = shaper.glyphs[old].iter().map(|g| g.advance).sum();
+                // The font may draw a tatweel in a word wider than one
+                // alone: take fewer until they fit.
+                for count in (1..=want.count).rev() {
+                    let (glyphs_before, parts_before) = (shaper.glyphs.len(), shaper.parts.len());
+                    let new = shaper.shape_lengthened(text, join.word.clone(), join.at, count, run, font);
+                    let grew = shaper.glyphs[new.clone()].iter().map(|g| g.advance).sum::<i64>() - was;
+                    if grew > 0 && taken + grew <= room {
+                        taken += grew;
+                        lengthened.push((i - 2, new));
+                        break;
+                    }
+                    shaper.glyphs.truncate(glyphs_before);
+                    shaper.parts.truncate(parts_before);
+                }
+            }
+        }
+        let (glyphs, shaped_parts) = (&shaper.glyphs[..], &shaper.parts[..]);
+        let natural = natural + taken;
+
         // How much the spaces give or take in all, and out of how much.
         // Infinite glue (the end of a paragraph, or a line end) takes up any
         // slack itself, but doesn't help a line that's too long.
@@ -977,13 +1188,18 @@ fn set_lines(
         // `floor(adjust * (its share and every share before it) / total)`
         // from where it would be, so the shares add up to `adjust` exactly.
         let (mut shares, mut given) = (0i64, 0i64);
-        for (item, span) in items[s..at].iter().zip(&spans[s..at]) {
+        for (i, (item, span)) in items[s..at].iter().zip(&spans[s..at]).enumerate() {
             match *item {
-                Item::Box { .. } => split(&mut parts, &span.glyphs),
+                Item::Box { .. } => match lengthened.iter().find(|(b, _)| *b == s + i) {
+                    Some((_, new)) => split(&mut parts, new),
+                    None => split(&mut parts, &span.glyphs),
+                },
                 Item::Glue { width: natural_width, stretch: y, shrink: z } => {
                     let before = parts.len();
                     split(&mut parts, &span.glyphs);
                     let share = match (adjust > 0, y) {
+                        // A join's stretch went into its tatweels.
+                        (true, Stretch::Finite(_)) if span.join.is_some() => 0,
                         (true, Stretch::Finite(y)) => y,
                         (true, Stretch::Infinite) => 0,
                         (false, _) => z,
