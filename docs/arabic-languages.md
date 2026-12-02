@@ -135,6 +135,8 @@ Written dialects use the standard script, so they need no rules of their own. Th
 
 These are not Arabic script but join the same way, and Unicode's joining data covers them. The shaper handles their forms; the crate's join-lengthening would need a rule set for each, and most have none.
 
+`tests/it/layout/joining.rs` runs each of these (bar the vertical ones) through the typesetter in its Noto face.
+
 | Script | Languages | Marks | Notes |
 |---|---|---|---|
 | Syriac | Classical Syriac | S | Liturgy and a large scholarly field. Three hands (Estrangela, Serto, East Syriac), chosen by font. |
@@ -146,7 +148,10 @@ These are not Arabic script but join the same way, and Unicode's joining data co
 | Adlam | Fula | A, m | Recent, growing. Joined, and has capitals. |
 | Hanifi Rohingya | Rohingya | m L | Recent script. |
 | Mongolian, Manchu, Sibe | | A, m S | Joined but vertical. Not realistic for this crate. |
-| Old Uyghur, Sogdian, Manichaean, Psalter Pahlavi, Chorasmian, Phags-pa | | H S | Specialist scholarly use only. |
+| Sogdian, Manichaean, Psalter Pahlavi, Chorasmian | | H S | Specialist scholarly use only. Tested: they join. |
+| Old Uyghur | | H S | Tested: letters draw, right to left, but **unjoined**. The shaper (rustybuzz 0.20.1) doesn't choose the font's joining forms. Traditionally vertical. |
+| Old Sogdian | | H S | Letters stand apart; nothing to join. Tested. |
+| Phags-pa | | H S | Vertical only. Waits with Mongolian. |
 
 ## Related but out of scope
 
