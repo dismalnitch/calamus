@@ -4,8 +4,10 @@
 
 mod fetched;
 
+mod arabic;
 mod bidi;
 mod fallback;
+mod joining;
 mod language;
 mod missing;
 mod paragraph;
