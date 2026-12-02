@@ -110,13 +110,28 @@ fn slack_is_shared_by_stretch() {
 }
 
 #[test]
-fn repeat_grows_by_whole_tatweels() {
+fn repeat_hands_out_whole_tatweels_best_join_first() {
     let text = "بيت سبب";
     let j = joins(text, SIMPLE, Method::Repeat, 200);
-    // Shares of 80 and 180, in tatweels of 100: none and one.
+    // Joins at 40 and 90 beside a space at 200, in tatweels of 100. Their
+    // shares of 660 are 80 and 180, neither a whole number of tatweels:
+    // together 260, which is nearer three tatweels than two. The better
+    // join gets the first and the third.
     let filled = fill(&j, Method::Repeat, 660, 200, 100, 3);
+    assert_eq!(filled.iter().map(|t| (t.count, t.width)).collect::<Vec<_>>(), [(1, 100), (2, 200)]);
+    assert_eq!(stretched(text, &filled), "بيـت ســبب");
+    // Less slack, fewer: one tatweel, to the better join.
+    let filled = fill(&j, Method::Repeat, 330, 200, 100, 3);
     assert_eq!(filled.iter().map(|t| (t.count, t.width)).collect::<Vec<_>>(), [(1, 100)]);
     assert_eq!(stretched(text, &filled), "بيت سـبب");
+    // Too little for the joins' share to round to one: none.
+    assert_eq!(fill(&j, Method::Repeat, 120, 200, 100, 3), []);
+    // However much slack, no join past `most`.
+    let filled = fill(&j, Method::Repeat, 66000, 200, 100, 2);
+    assert_eq!(filled.iter().map(|t| t.count).collect::<Vec<_>>(), [2, 2]);
+    // With no spaces the joins may take all the slack, in whole tatweels.
+    let filled = fill(&j, Method::Repeat, 250, 0, 100, 3);
+    assert_eq!(filled.iter().map(|t| t.count).collect::<Vec<_>>(), [1, 1]);
 }
 
 #[test]

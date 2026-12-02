@@ -29,7 +29,7 @@ fn joins(name: &str, letters: RangeInclusive<u32>) {
     script(name, letters, 5);
 }
 
-fn script(name: &str, letters: RangeInclusive<u32>, at_least: usize) {
+pub(super) fn script(name: &str, letters: RangeInclusive<u32>, at_least: usize) {
     // Leaked: a test's font lives as long as the test binary.
     let font: &'static Font = Box::leak(Box::new(fetched::font(name)));
     let letters: Vec<char> = letters.filter_map(char::from_u32).filter(|&c| font.has_char(c)).collect();

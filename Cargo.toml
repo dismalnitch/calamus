@@ -11,6 +11,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+calamus-arabic = { path = "arabic", version = "0.1.0" }
 demerits = { git = "https://github.com/Ganderworks/demerits", rev = "d555ac9", version = "0.1.0" }
 mamre-rope = { git = "https://github.com/dismalnitch/mamre", rev = "6eae795", version = "0.1.0" }
 mamre-text = { git = "https://github.com/dismalnitch/mamre", rev = "6eae795", version = "0.1.0" }

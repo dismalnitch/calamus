@@ -165,12 +165,20 @@ pub fn joins(text: &str, hand: Hand, method: Method, space: i64) -> Vec<Join> {
 
 /// Lengthen a line's `joins` to take their share of its `slack`. The line's
 /// spaces stretch by `spaces` in all, and every stretch on the line, space
-/// or join, takes slack in proportion (TeX's one ratio for a line): a join
-/// gets `slack` times its stretch over all the stretch there is.
+/// or join, takes slack in proportion (TeX's one ratio for a line): the
+/// joins get `slack` times their stretch over all the stretch there is.
+///
+/// By [`Method::Stretch`] each join grows by exactly its own share. By
+/// [`Method::Repeat`] a join grows a whole tatweel at a time, and one
+/// join's share is seldom a whole tatweel, so the joins' shares are put
+/// together, rounded to the nearest whole number of tatweels, and handed
+/// out one at a time, the stretchiest join first, round after round. On a
+/// line with spaces the joins never take more than half the slack that
+/// way, so the spaces still take most.
 ///
 /// No join grows past `most` tatweels' width, the font's tatweel being
-/// `tatweel` wide, and by [`Method::Repeat`] each grows by whole tatweels
-/// only. What the joins don't take of the slack is the spaces'.
+/// `tatweel` wide. What the joins don't take of the slack is the spaces'.
+/// What comes back is in the text's order.
 ///
 /// Nothing comes back when the line is to shrink, or when `tatweel` isn't
 /// above zero: the font has none.
@@ -178,21 +186,43 @@ pub fn fill(joins: &[Join], method: Method, slack: i64, spaces: i64, tatweel: i6
     if method == Method::None || slack <= 0 || tatweel <= 0 || most == 0 {
         return Vec::new();
     }
-    let all: i128 = i128::from(spaces.max(0)) + joins.iter().map(|j| i128::from(j.stretch)).sum::<i128>();
-    let widest = i64::from(most) * tatweel;
-    let mut filled = Vec::new();
-    for j in joins.iter().filter(|j| j.stretch > 0) {
-        let part = i64::try_from(i128::from(slack) * i128::from(j.stretch) / all).expect("no more than the slack");
-        let width = part.min(widest);
-        let (count, width) = match method {
-            Method::Repeat => (u32::try_from(width / tatweel).expect("at most `most`"), width / tatweel * tatweel),
-            _ => (1, width),
-        };
-        if width > 0 {
-            filled.push(Tatweels { at: j.at, count, width });
+    let spaces = spaces.max(0);
+    let theirs: i128 = joins.iter().map(|j| i128::from(j.stretch.max(0))).sum();
+    let all = i128::from(spaces) + theirs;
+    if theirs == 0 {
+        return Vec::new();
+    }
+    let share = |stretch: i128| i64::try_from(i128::from(slack) * stretch / all).expect("no more than the slack");
+    let mut counts = vec![0u32; joins.len()];
+    let mut widths = vec![0i64; joins.len()];
+    match method {
+        Method::Repeat => {
+            let room = if spaces > 0 { slack / 2 } else { slack };
+            let mut left = ((share(theirs) + tatweel / 2) / tatweel).min(room / tatweel);
+            // The stretchiest first; among equals, the first in the text.
+            let mut order: Vec<usize> = (0..joins.len()).filter(|&i| joins[i].stretch > 0).collect();
+            order.sort_by_key(|&i| std::cmp::Reverse(joins[i].stretch));
+            'rounds: for _ in 0..most {
+                for &i in &order {
+                    if left == 0 {
+                        break 'rounds;
+                    }
+                    counts[i] += 1;
+                    widths[i] += tatweel;
+                    left -= 1;
+                }
+            }
+        }
+        _ => {
+            let widest = i64::from(most) * tatweel;
+            for (i, j) in joins.iter().enumerate().filter(|(_, j)| j.stretch > 0) {
+                widths[i] = share(i128::from(j.stretch)).min(widest);
+                counts[i] = 1;
+            }
         }
     }
-    filled
+    let filled = joins.iter().zip(counts).zip(widths);
+    filled.filter(|&(_, width)| width > 0).map(|((j, count), width)| Tatweels { at: j.at, count, width }).collect()
 }
 
 /// `text` with the tatweels in, to shape and draw. `tatweels` is in the
