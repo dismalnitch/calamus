@@ -42,7 +42,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub use crate::caret::Affinity;
 use crate::bidi::{self, Stretch};
 use crate::buffer::{Isolate, Kind};
-use crate::layout::{Align, Font, Glyph, Run, Style, TextStyle, is_space, line_shift, set_paragraph_keeping};
+use crate::layout::{Align, Font, Glyph, PT, Run, Style, TextStyle, is_space, line_shift, set_paragraph_keeping};
 
 /// A rectangle in scaled points, from the top-left of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,11 +202,29 @@ fn look(preset: Preset, kind: Kind, before: Option<Kind>, align: Align) -> Look 
             Kind::Heading(2) => Look { align: Align::Ragged, scale: (6, 5), above: (3, 4), ..plain },
             Kind::Heading(_) => Look { align: Align::Ragged, scale: (1, 1), above: (1, 2), ..plain },
             Kind::Quote => Look { align: Align::Justified, scale: (9, 10), above: (1, 4), inset: (3, 2), ..plain },
-            Kind::Code => Look { align: Align::Ragged, ..plain },
-            Kind::Equation => Look { align: Align::Center, above: (1, 4), ..plain },
+            // Code and equations (their TeX, as written) are set in from
+            // both sides, alike.
+            Kind::Code => Look { align: Align::Ragged, inset: RUN_INSET, ..plain },
+            Kind::Equation => Look { align: Align::Ragged, inset: RUN_INSET, ..plain },
             _ => plain,
         },
     }
+}
+
+/// How far in from both sides code and equations are set, in ems.
+const RUN_INSET: (i64, i64) = (11, 4);
+
+/// Brill gives a run of equations, or of code, at least an em of room above
+/// and below, to the nearest point: `above` is the room a paragraph already
+/// has.
+fn run_room(preset: Preset, kind: Kind, before: Option<Kind>, above: i64, em: i64) -> i64 {
+    let set_apart = |k: Kind| matches!(k, Kind::Equation | Kind::Code);
+    let edge = preset == Preset::Brill
+        && before.is_some_and(|b| b != kind && (set_apart(kind) || set_apart(b)));
+    if !edge || above >= em {
+        return above;
+    }
+    (em + PT / 2) / PT * PT
 }
 
 /// How much larger than the text a kind is set, as a fraction.
@@ -553,7 +571,7 @@ impl Display {
             };
             // Room above, unless it opens the text.
             if !lines.is_empty() {
-                top += self.line_height * look.above.0 / look.above.1;
+                top += run_room(self.preset, kind, before, self.line_height * look.above.0 / look.above.1, self.size);
             }
             let em = |(n, d): (i64, i64)| style.size * n / d;
             let (inset, indent) = (em(look.inset), em(look.indent));

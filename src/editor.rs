@@ -2464,6 +2464,28 @@ mod tests {
     }
 
     #[test]
+    fn brill_sets_code_and_equations_in_and_apart() {
+        let mut e = brill("\nBefore\nx = y\nz = w\nfn f()\nAfter", Retypeset::EveryKey);
+        e.set_kind_at(8, Kind::Equation);
+        e.set_kind_at(14, Kind::Equation);
+        e.set_kind_at(20, Kind::Code);
+        let line = |p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().clone();
+        let em = e.lines()[0].size;
+        // In from the side, the same for both.
+        assert_eq!(line(2).glyphs[0].x, em * 11 / 4);
+        assert_eq!(line(4).glyphs[0].x, em * 11 / 4);
+        // At least an em, to the point, above the run and below it; none
+        // between its equations.
+        let gap = |a: usize, b: usize| line(b).top - (line(a).top + line(a).height);
+        assert!(gap(1, 2) >= em && gap(1, 2) % PT == 0, "above: {}", gap(1, 2));
+        assert!(gap(3, 4) >= em && gap(3, 4) % PT == 0, "below: {}", gap(3, 4));
+        assert!(gap(2, 3) < em, "within: {}", gap(2, 3));
+        // Code too: room between the equations and the code, and after it.
+        assert!(gap(3, 4) >= em, "equations to code: {}", gap(3, 4));
+        assert!(gap(4, 5) >= em && gap(4, 5) % PT == 0, "after code: {}", gap(4, 5));
+    }
+
+    #[test]
     fn the_plain_preset_indents_nothing() {
         let e = document(&format!("\n{LONG}\n{LONG}"));
         assert!(e.lines().iter().all(|l| l.glyphs.first().is_none_or(|g| g.x == 0)));
