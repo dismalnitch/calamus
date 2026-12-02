@@ -342,6 +342,10 @@ impl Out {
                 let body = code.children().last().and_then(|args| {
                     args.children().find(|c| c.kind() == SyntaxKind::ContentBlock)
                 });
+                if let Some(tex) = package_call(&name, code) {
+                    self.push(&tex);
+                    return;
+                }
                 match (name.as_str(), body) {
                     ("textmath", Some(body)) => {
                         self.command("text");
@@ -367,6 +371,10 @@ impl Out {
 
     fn call(&mut self, n: &SyntaxNode) {
         let callee = n.children().next().unwrap().full_text();
+        if let Some(tex) = package_call(&callee, n) {
+            self.push(&tex);
+            return;
+        }
         let args = n.children().find(|c| c.kind() == SyntaxKind::MathArgs);
         let (rows, cells) = args.map(arguments).unwrap_or_default();
         let name = callee.as_str();
@@ -519,6 +527,55 @@ impl Out {
         }
         self.node(&SyntaxNode::inner(SyntaxKind::Math, kept));
     }
+}
+
+/// The words unify spells units with (`kilo gram per second squared`):
+/// siunitx's macros, without their backslashes.
+static UNIT_WORDS: LazyLock<std::collections::HashSet<String>> = LazyLock::new(|| {
+    let mut words: std::collections::HashSet<String> = ["per".to_string()].into();
+    for file in ["units-en.csv", "prefixes-en.csv", "postfixes.csv"] {
+        let spec = typst_syntax::package::PackageSpec {
+            namespace: "preview".into(),
+            name: "unify".into(),
+            version: crate::UNITS.rsplit(':').next().unwrap().parse().unwrap(),
+        };
+        let text = crate::packages::file(&spec, file).map(String::from_utf8_lossy).unwrap_or_default();
+        words.extend(text.lines().filter_map(|l| l.split(',').next()).map(str::to_string));
+    }
+    words
+});
+
+/// Chemistry and units (`ce`, `qty`, `unit`, `num` with string
+/// arguments) as mhchem and siunitx write them.
+fn package_call(name: &str, call: &SyntaxNode) -> Option<String> {
+    let args = call.children().find(|c| matches!(c.kind(), SyntaxKind::Args | SyntaxKind::MathArgs))?;
+    let mut strings = Vec::new();
+    fn find(n: &SyntaxNode, out: &mut Vec<String>) {
+        if n.kind() == SyntaxKind::Str {
+            let t = n.leaf_text();
+            out.push(t[1..t.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\"));
+        }
+        for c in n.children() {
+            find(c, out);
+        }
+    }
+    find(args, &mut strings);
+    let unit = |u: &str| {
+        let words: Vec<&str> = u.split_whitespace().collect();
+        if words.iter().all(|w| UNIT_WORDS.contains(*w)) {
+            words.iter().map(|w| format!("\\{w}")).collect::<String>()
+        } else {
+            u.to_string()
+        }
+    };
+    let number = |n: &str| n.replace("+-", " \\pm ");
+    Some(match (name, strings.as_slice()) {
+        ("ce", [formula]) => format!("\\ce{{{formula}}}"),
+        ("unit", [u]) => format!("\\unit{{{}}}", unit(u)),
+        ("num", [n]) => format!("\\num{{{}}}", number(n)),
+        ("qty", [n, u]) => format!("\\qty{{{}}}{{{}}}", number(n), unit(u)),
+        _ => return None,
+    })
 }
 
 /// A call's arguments: by row (split at `;`) and cell (split at `,`), and

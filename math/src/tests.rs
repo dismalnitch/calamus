@@ -75,8 +75,8 @@ fn mitex_spec_is_current() {
     }
     let bytes = mitex_spec::CommandSpec::from(spec).to_bytes();
     if std::env::var_os("CALAMUS_WRITE_SPEC").is_some() {
-        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/mitex/spec.rkyv"), &bytes).unwrap();
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/calamus/mitex/0.2.7/spec.rkyv"), &bytes).unwrap();
     } else {
-        assert!(bytes.as_slice() == tex::SPEC_BYTES, "packages/mitex/spec.rkyv is stale: run with CALAMUS_WRITE_SPEC=1");
+        assert!(bytes.as_slice() == tex::SPEC_BYTES, "packages/calamus/mitex/0.2.7/spec.rkyv is stale: run with CALAMUS_WRITE_SPEC=1");
     }
 }

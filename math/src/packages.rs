@@ -1,7 +1,7 @@
 //! The Typst packages we bundle, since nothing is downloaded: their files,
 //! by package and path. A package not here can't be imported. Each lives
-//! under `math/packages/<name>/` with its own licence; see the README
-//! there for where each came from.
+//! under `math/packages/<namespace>/<name>/<version>/` with its own
+//! licence; see the README for where each came from.
 
 use typst::syntax::package::PackageSpec;
 
@@ -9,17 +9,11 @@ use typst::syntax::package::PackageSpec;
 /// package, contents.
 type Entry = (&'static str, &'static str, &'static str, &'static str, &'static [u8]);
 
-macro_rules! files {
-    ($ns:literal, $name:literal, $version:literal, $dir:literal: $($path:literal),* $(,)?) => {
-        [$(($ns, $name, $version, $path, include_bytes!(concat!("../packages/", $dir, "/", $path)) as &[u8])),*]
-    };
-}
-
-static MITEX: [Entry; 4] = files!("calamus", "mitex", "0.2.7", "mitex":
-    "typst.toml", "specs/mod.typ", "specs/prelude.typ", "specs/latex/standard.typ");
+/// Every bundled file, from build.rs.
+static FILES: &[Entry] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 
 fn all() -> impl Iterator<Item = &'static Entry> {
-    MITEX.iter()
+    FILES.iter()
 }
 
 /// A bundled package's file.

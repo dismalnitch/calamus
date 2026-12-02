@@ -28,13 +28,28 @@ Size and speed of embedding Typst: Ganderworks/postillae#108.
 
 Both are bundled while we choose one; the other goes once we have.
 
-## Packages (`packages/`)
+## Packages (`packages/<namespace>/<name>/<version>/`)
 
-| Package | From | Licence |
-|---|---|---|
-| `@calamus/mitex:0.2.7` | mitex-rs/mitex tag 0.2.7, `packages/mitex/specs` only (not its WASM) | Apache-2.0 |
+Every equation can call chemistry (typsium's `ce`) and units (unify's
+`qty`, `unit`, `num`, `qtyrange`, `numrange`); TeX's mhchem (`\ce`) and
+siunitx (`\qty`, `\SI`, `\unit`, `\si`, `\num`) map onto them and back.
+`build.rs` bundles whatever is under `packages/`; `scripts/fetch-package.py`
+fetches a package and its imports from typst/packages (sources, data and
+licence only).
 
-`packages/mitex/spec.rkyv` is MiTeX's command spec, generated from that
+| Package | What for | From | Licence |
+|---|---|---|---|
+| `@calamus/mitex:0.2.7` | TeX in | mitex-rs/mitex tag 0.2.7, `packages/mitex/specs` only (not its WASM) | Apache-2.0 |
+| `@preview/typsium:0.3.2` | chemical formulas and reactions | typst/packages | MIT |
+| `@preview/elembic:1.1.1` | (typsium's) | typst/packages | MIT OR Apache-2.0 |
+| `@preview/unify:0.8.1` | numbers and units | typst/packages | MIT |
+
+Looked at and left out: whalogen (mhchem port) needs xarrow, GPL-3.0-only;
+alchemist (skeletal structures) needs CeTZ, LGPL-3.0-or-later; metro
+(siunitx port) 0.3.0 doesn't compile on Typst 0.15. Structures wait on
+whether CeTZ's licence is all right in the App Store (postillae#108).
+
+`packages/calamus/mitex/0.2.7/spec.rkyv` is MiTeX's command spec, generated from that
 scope by our own Typst; the test `mitex_spec_is_current` checks it and
 writes it with `CALAMUS_WRITE_SPEC=1`.
 
@@ -47,6 +62,7 @@ vendored to fix one line: upstream writes Typst with its own prebuilt spec
 ## Trying it
 
 ```sh
+cargo run --release -p calamus-math --example bench            # cold and per-keystroke times
 cargo run -p calamus-math --example render -- out.png 'sqrt(x^2 + y^2)' [--stix] [--size 24]
 cargo run -p calamus-math --example render -- out.png '\frac{a}{b}' --tex
 ```

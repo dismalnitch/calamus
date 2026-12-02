@@ -108,14 +108,22 @@ pub fn set_equation(equation: Equation, options: Options) -> Result<Drawing, Vec
     Ok(draw::drawing(&page.frame))
 }
 
-/// What comes before an equation: a page exactly its size, in our font.
+/// What every equation can call beyond Typst's own: chemistry (typsium's
+/// `ce`) and units (unify's `qty`, `unit`, `num`, `qtyrange`, `numrange`).
+pub const CHEMISTRY: &str = "@preview/typsium:0.3.2";
+pub const UNITS: &str = "@preview/unify:0.8.1";
+
+/// What comes before an equation: a page exactly its size, in our font,
+/// with chemistry and units to hand.
 fn prelude(options: Options) -> String {
     let family = options.font.family();
     let size = options.size;
     format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
          #set text(font: \"{family}\", size: {size}pt, top-edge: \"bounds\", bottom-edge: \"bounds\", fallback: false)\n\
-         #show math.equation: set text(font: \"{family}\")\n"
+         #show math.equation: set text(font: \"{family}\")\n\
+         #import \"{CHEMISTRY}\": ce\n\
+         #import \"{UNITS}\": qty, unit, num, qtyrange, numrange\n"
     )
 }
 
