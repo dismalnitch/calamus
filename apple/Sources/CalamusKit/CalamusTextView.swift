@@ -283,6 +283,11 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         didSet { if align != oldValue { change { $0.setAlign(align: align) } } }
     }
     /// How each kind of paragraph is set (a document's).
+    /// Room the host draws in, by paragraph (an equation set from its
+    /// TeX): each at least that tall.
+    var room: [EditRoom] = [] {
+        didSet { if room != oldValue { change { $0.setRoom(room: room) } } }
+    }
     var preset: EditPreset = .plain {
         didSet { if preset != oldValue { change { $0.setPreset(preset: preset) } } }
     }
@@ -794,6 +799,15 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     func moveBlock(_ block: EditBlock, before: UInt32?) {
         changeDocument { $0.moveBlocks(range: block.range, before: before) }
+    }
+
+    /// Replace the paragraphs in `range` (their text, breaks between them
+    /// and all) with `text`, and put the caret at its end.
+    func replaceBlocks(_ range: EditRange, with text: String) {
+        changeDocument { editor in
+            editor.replace(range: range, text: text)
+        }
+        focusDocument(at: Int(range.start) + text.utf16.count)
     }
 
     func removeBlock(_ block: EditBlock) {

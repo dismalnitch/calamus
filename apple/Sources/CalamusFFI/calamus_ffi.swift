@@ -915,6 +915,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func setRetypeset(retypeset: EditRetypeset) 
     
     /**
+     * Room the host draws in, for paragraphs: each at least `height`
+     * points tall, the extra below its lines. Replaces what was given.
+     */
+    func setRoom(room: [EditRoom]) 
+    
+    /**
      * Select `range`, widened to whole grapheme clusters. The cursor is
      * downstream; `set_caret` says otherwise.
      */
@@ -1665,6 +1671,19 @@ open func setRetypeset(retypeset: EditRetypeset)  {try! rustCall() {
 }
     
     /**
+     * Room the host draws in, for paragraphs: each at least `height`
+     * points tall, the extra below its lines. Replaces what was given.
+     */
+open func setRoom(room: [EditRoom])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_room(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeEditRoom.lower(room),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Select `range`, widened to whole grapheme clusters. The cursor is
      * downstream; `set_caret` says otherwise.
      */
@@ -2358,6 +2377,64 @@ public func FfiConverterTypeEditRect_lift(_ buf: RustBuffer) throws -> EditRect 
 #endif
 public func FfiConverterTypeEditRect_lower(_ value: EditRect) -> RustBuffer {
     return FfiConverterTypeEditRect.lower(value)
+}
+
+
+/**
+ * Room for one paragraph: where it starts (UTF-16) and how tall it should
+ * be at least, in points.
+ */
+public struct EditRoom: Equatable, Hashable {
+    public var start: UInt32
+    public var height: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(start: UInt32, height: Double) {
+        self.start = start
+        self.height = height
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditRoom: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditRoom: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditRoom {
+        return
+            try EditRoom(
+                start: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditRoom, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterDouble.write(value.height, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditRoom_lift(_ buf: RustBuffer) throws -> EditRoom {
+    return try FfiConverterTypeEditRoom.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditRoom_lower(_ value: EditRoom) -> RustBuffer {
+    return FfiConverterTypeEditRoom.lower(value)
 }
 
 
@@ -3761,6 +3838,31 @@ fileprivate struct FfiConverterSequenceTypeEditRect: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeEditRoom: FfiConverterRustBuffer {
+    typealias SwiftType = [EditRoom]
+
+    public static func write(_ value: [EditRoom], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditRoom.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditRoom] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditRoom]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditRoom.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeInkPoint: FfiConverterRustBuffer {
     typealias SwiftType = [InkPoint]
 
@@ -3967,6 +4069,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_retypeset() != 55069) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_room() != 87) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_selection() != 4762) {

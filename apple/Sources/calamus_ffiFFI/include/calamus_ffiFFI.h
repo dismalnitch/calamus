@@ -478,6 +478,11 @@ void uniffi_calamus_ffi_fn_method_calamuseditor_set_preset(uint64_t ptr, RustBuf
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_retypeset(uint64_t ptr, RustBuffer retypeset, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_ROOM
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_ROOM
+void uniffi_calamus_ffi_fn_method_calamuseditor_set_room(uint64_t ptr, RustBuffer room, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_SELECTION
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_SELECTION
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_selection(uint64_t ptr, RustBuffer range, RustCallStatus *_Nonnull out_status
@@ -1084,6 +1089,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_preset(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_RETYPESET
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_RETYPESET
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_retypeset(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_ROOM
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_ROOM
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_room(void
     
 );
 #endif

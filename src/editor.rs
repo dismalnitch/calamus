@@ -1383,6 +1383,16 @@ impl Editor {
         self.display.preset()
     }
 
+    /// Room for paragraphs, by the byte they start at: each at least that
+    /// tall (scaled points), the extra below its lines. Replaces what was
+    /// given before.
+    pub fn set_room(&mut self, room: &[(usize, i64)]) {
+        let by_paragraph = room.iter().map(|&(at, h)| (self.paragraph_index(at), h)).collect();
+        if self.display.set_room(by_paragraph) {
+            self.layout();
+        }
+    }
+
     // UTF-16, for platforms that count in it
 
     /// The UTF-16 offset of byte `offset` (clamped, and moved back to the
@@ -2461,6 +2471,57 @@ mod tests {
         let line = e.lines().iter().find(|l| l.paragraph == 3).unwrap();
         let last = line.glyphs.last().unwrap();
         assert!((last.x + last.advance - width).abs() < 2 * PT, "{} vs {width}", last.x + last.advance);
+    }
+
+    #[test]
+    fn brill_sets_code_and_equations_in_and_apart() {
+        let mut e = brill("\nBefore\nx = y\nz = w\nfn f()\nAfter", Retypeset::EveryKey);
+        e.set_kind_at(8, Kind::Equation);
+        e.set_kind_at(14, Kind::Equation);
+        e.set_kind_at(20, Kind::Code);
+        let line = |p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().clone();
+        let em = e.lines()[0].size;
+        // In from the side, the same for both.
+        assert_eq!(line(2).glyphs[0].x, em * 11 / 4);
+        assert_eq!(line(4).glyphs[0].x, em * 11 / 4);
+        // At least an em, to the point, above the run and below it; none
+        // between its equations.
+        let gap = |a: usize, b: usize| line(b).top - (line(a).top + line(a).height);
+        assert!(gap(1, 2) >= em && gap(1, 2) % PT == 0, "above: {}", gap(1, 2));
+        assert!(gap(3, 4) >= em && gap(3, 4) % PT == 0, "below: {}", gap(3, 4));
+        assert!(gap(2, 3) < em, "within: {}", gap(2, 3));
+        // Code too: room between the equations and the code, and after it.
+        assert!(gap(3, 4) >= em, "equations to code: {}", gap(3, 4));
+        assert!(gap(4, 5) >= em && gap(4, 5) % PT == 0, "after code: {}", gap(4, 5));
+    }
+
+    #[test]
+    fn room_given_to_a_paragraph_pushes_the_next_down() {
+        let mut e = document("\nOne\nTwo\nThree");
+        let top = |e: &Editor, p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().top;
+        let before = top(&e, 3);
+        let two = e.text().find("Two").unwrap();
+        e.set_room(&[(two, 100 * PT)]);
+        assert!(top(&e, 3) >= top(&e, 2) + 100 * PT, "{} vs {}", top(&e, 3), top(&e, 2));
+        e.set_room(&[]);
+        assert_eq!(top(&e, 3), before);
+    }
+
+    #[test]
+    fn brill_centres_an_ornament_with_room_around_it() {
+        let e = brill(&format!("\n{LONG}\n❦\n{LONG}"), Retypeset::EveryKey);
+        let line = |p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().clone();
+        let em = e.lines()[0].size;
+        let fleuron = line(2);
+        let width = e.width();
+        let mid = fleuron.glyphs[0].x + fleuron.glyphs[0].advance / 2;
+        assert!((mid - width / 2).abs() < 2 * PT, "centred: {mid} of {width}");
+        let last_before = e.lines().iter().filter(|l| l.paragraph == 1).last().unwrap().clone();
+        assert!(fleuron.top - (last_before.top + last_before.height) >= em, "room above");
+        let after = line(3);
+        assert!(after.top - (fleuron.top + fleuron.height) >= em, "room below");
+        // Not indented after it, as after a break.
+        assert_eq!(after.glyphs[0].x, 0);
     }
 
     #[test]

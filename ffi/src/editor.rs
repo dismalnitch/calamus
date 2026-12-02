@@ -347,6 +347,14 @@ pub fn stabilise_ink(points: Vec<InkPoint>, radius: f64) -> Vec<InkPoint> {
         .collect()
 }
 
+/// Room for one paragraph: where it starts (UTF-16) and how tall it should
+/// be at least, in points.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct EditRoom {
+    pub start: u32,
+    pub height: f64,
+}
+
 /// An editor for one block of text.
 #[derive(uniffi::Object)]
 pub struct CalamusEditor {
@@ -814,6 +822,14 @@ impl CalamusEditor {
     /// How each kind of paragraph is set. The host keeps it.
     pub fn set_preset(&self, preset: EditPreset) {
         self.editor().set_preset(preset.into());
+    }
+
+    /// Room the host draws in, for paragraphs: each at least `height`
+    /// points tall, the extra below its lines. Replaces what was given.
+    pub fn set_room(&self, room: Vec<EditRoom>) {
+        let mut e = self.editor();
+        let room: Vec<(usize, i64)> = room.iter().map(|r| (e.from_utf16(r.start as usize), sp(r.height))).collect();
+        e.set_room(&room);
     }
 
     /// When the paragraph being written is set again in full. The host

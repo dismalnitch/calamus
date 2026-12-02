@@ -24,6 +24,13 @@ public final class DocumentHandle {
         if current != self.current { self.current = current }
     }
 
+    /// Room for paragraphs the page draws over (an equation, say): each
+    /// at least `height` points tall, by where it starts. Replaces what was
+    /// given before.
+    public func setRoom(_ room: [(start: Int, height: CGFloat)]) {
+        view?.room = room.map { EditRoom(start: UInt32($0.start), height: Double($0.height)) }
+    }
+
     /// Make a paragraph a kind.
     public func turn(_ block: EditBlock, into kind: EditKind) {
         view?.setKind(kind, at: Int(block.range.start))
@@ -40,9 +47,88 @@ public final class DocumentHandle {
         view?.moveBlock(blocks[index], before: before)
     }
 
+    /// Move paragraphs `from` together, in order, to just before paragraph
+    /// `before`, or to the end when it's nil: a section, or a run of them.
+    /// Before one of their own does nothing.
+    public func move(_ from: ClosedRange<Int>, before: Int?) {
+        move([from], before: before)
+    }
+
+    /// Move several runs of paragraphs (each a section, say) to just
+    /// before paragraph `before`, or to the end: they land together, in
+    /// the order they had. A target inside one of them does nothing.
+    public func move(_ groups: [ClosedRange<Int>], before: Int?) {
+        // In order, and runs that touch made one.
+        let groups = groups.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: [ClosedRange<Int>]()) { out, g in
+            if let last = out.last, g.lowerBound <= last.upperBound + 1 {
+                out[out.count - 1] = last.lowerBound...max(last.upperBound, g.upperBound)
+            } else {
+                out.append(g)
+            }
+        }
+        guard !groups.isEmpty, let last = blocks.last,
+              groups.allSatisfy({ blocks.indices.contains($0.lowerBound) && blocks.indices.contains($0.upperBound) }) else { return }
+        if let before {
+            guard blocks.indices.contains(before),
+                  !groups.contains(where: { $0.lowerBound < before && before <= $0.upperBound }) else { return }
+        }
+        // Each run as its break and text: where the break is, and how long.
+        // Moves are made one after another, so each later one's place is
+        // worked out from what the earlier ones did.
+        let end = Int(last.range.end)
+        var spans = groups.map { g in
+            (at: Int(blocks[g.lowerBound].range.start) - 1,
+             length: Int(blocks[g.upperBound].range.end - blocks[g.lowerBound].range.start) + 1)
+        }
+        var target = before.map { Int(blocks[$0].range.start) - 1 } ?? end
+        for i in spans.indices {
+            let (at, length) = spans[i]
+            // Already just before the target, or the target itself: it
+            // stays, and the next still lands before the target.
+            if target == at + length || target == at { continue }
+            view?.moveBlock(EditBlock(range: EditRange(start: UInt32(at + 1), end: UInt32(at + length)),
+                                      kind: .text, top: 0, height: 0),
+                            before: target == end ? nil : UInt32(target + 1))
+            func moved(_ x: Int) -> Int {
+                if target < at, target <= x, x < at { return x + length }
+                if target > at, at + length <= x, x < target { return x - length }
+                return x
+            }
+            for j in spans.indices where j > i { spans[j].at = moved(spans[j].at) }
+            // The next lands just after this one.
+            target = target < at ? target + length : (target == end ? end : target)
+        }
+    }
+
+    /// Replace paragraphs `from` with `text` (which may hold breaks), as
+    /// one change, and put the caret after it.
+    public func replace(_ from: ClosedRange<Int>, with text: String) {
+        guard blocks.indices.contains(from.lowerBound), blocks.indices.contains(from.upperBound) else { return }
+        view?.replaceBlocks(EditRange(start: blocks[from.lowerBound].range.start, end: blocks[from.upperBound].range.end),
+                            with: text)
+    }
+
+    /// Replace the text in `range` (UTF-16, breaks and all) with `text`, as
+    /// one change, and put the caret after it.
+    public func replace(_ range: EditRange, with text: String) {
+        view?.replaceBlocks(range, with: text)
+    }
+
     /// Take a paragraph out, break and all.
     public func remove(_ block: EditBlock) {
         view?.removeBlock(block)
+    }
+
+    /// Take paragraphs `from` out together, as one change.
+    public func remove(_ from: ClosedRange<Int>) {
+        guard blocks.indices.contains(from.lowerBound), blocks.indices.contains(from.upperBound) else { return }
+        view?.removeBlock(span(from))
+    }
+
+    /// Paragraphs `from` as one block.
+    private func span(_ from: ClosedRange<Int>) -> EditBlock {
+        EditBlock(range: EditRange(start: blocks[from.lowerBound].range.start, end: blocks[from.upperBound].range.end),
+                  kind: blocks[from.lowerBound].kind, top: 0, height: 0)
     }
 
     /// Add a paragraph after the one the cursor's in (or last).

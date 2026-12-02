@@ -42,7 +42,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub use crate::caret::Affinity;
 use crate::bidi::{self, Stretch};
 use crate::buffer::{Isolate, Kind};
-use crate::layout::{Align, Font, Glyph, Run, Style, TextStyle, is_space, line_shift, set_paragraph_keeping};
+use crate::layout::{Align, Font, Glyph, PT, Run, Style, TextStyle, is_space, line_shift, set_paragraph_keeping};
 
 /// A rectangle in scaled points, from the top-left of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +146,12 @@ pub struct Display {
     preset: Preset,
     /// A paragraph being written, whose first lines stay as they were.
     hold: Option<Hold>,
+    /// While setting: whether the paragraph just set was an ornament.
+    ornament_before: bool,
+    /// Room the host wants for paragraphs, by index: at least that tall,
+    /// the rest below their lines (for what the host draws over them, as
+    /// an equation set from its TeX).
+    room: std::collections::HashMap<usize, i64>,
 }
 
 /// How a document's paragraphs are set, kind by kind.
@@ -202,11 +208,38 @@ fn look(preset: Preset, kind: Kind, before: Option<Kind>, align: Align) -> Look 
             Kind::Heading(2) => Look { align: Align::Ragged, scale: (6, 5), above: (3, 4), ..plain },
             Kind::Heading(_) => Look { align: Align::Ragged, scale: (1, 1), above: (1, 2), ..plain },
             Kind::Quote => Look { align: Align::Justified, scale: (9, 10), above: (1, 4), inset: (3, 2), ..plain },
-            Kind::Code => Look { align: Align::Ragged, ..plain },
-            Kind::Equation => Look { align: Align::Center, above: (1, 4), ..plain },
+            // Code and equations (their TeX, as written) are set in from
+            // both sides, alike.
+            Kind::Code => Look { align: Align::Ragged, inset: RUN_INSET, ..plain },
+            Kind::Equation => Look { align: Align::Ragged, inset: RUN_INSET, ..plain },
             _ => plain,
         },
     }
+}
+
+/// The ornaments that, alone on a paragraph, make it a section break.
+const ORNAMENTS: &[char] = &['❦', '❧', '☙', '⁂', '✻', '※', '*', '⁎', '✦', '·'];
+
+/// Whether a paragraph is only ornaments (and the spaces between them).
+fn is_ornament(text: &str) -> bool {
+    let t = text.trim();
+    !t.is_empty() && t.chars().all(|c| c == ' ' || ORNAMENTS.contains(&c))
+}
+
+/// How far in from both sides code and equations are set, in ems.
+const RUN_INSET: (i64, i64) = (11, 4);
+
+/// Brill gives a run of equations, or of code, at least an em of room above
+/// and below, to the nearest point: `above` is the room a paragraph already
+/// has.
+fn run_room(preset: Preset, kind: Kind, before: Option<Kind>, above: i64, em: i64) -> i64 {
+    let set_apart = |k: Kind| matches!(k, Kind::Equation | Kind::Code);
+    let edge = preset == Preset::Brill
+        && before.is_some_and(|b| b != kind && (set_apart(kind) || set_apart(b)));
+    if !edge || above >= em {
+        return above;
+    }
+    (em + PT / 2) / PT * PT
 }
 
 /// How much larger than the text a kind is set, as a fraction.
@@ -286,6 +319,8 @@ impl Display {
             align: Align::Ragged,
             preset: Preset::Plain,
             hold: None,
+            ornament_before: false,
+            room: std::collections::HashMap::new(),
         }
     }
 
@@ -302,6 +337,14 @@ impl Display {
     /// How each kind of paragraph is set, for the next [`Display::set`].
     pub fn set_preset(&mut self, preset: Preset) {
         self.preset = preset;
+    }
+
+    /// The room paragraphs need, by index (scaled points); replaces what
+    /// was given before. Whether it changed.
+    pub fn set_room(&mut self, room: std::collections::HashMap<usize, i64>) -> bool {
+        let changed = room != self.room;
+        self.room = room;
+        changed
     }
 
     pub fn preset(&self) -> Preset {
@@ -540,7 +583,21 @@ impl Display {
             let kind = self.kinds.get(k).copied().unwrap_or(Kind::Text);
             // The paragraph shown before this one, if any.
             let before = lines.last().map(|l: &Line| self.kinds.get(l.paragraph).copied().unwrap_or(Kind::Text));
-            let look = look(self.preset, kind, before, self.align);
+            let mut look = look(self.preset, kind, before, self.align);
+            // A text paragraph that's only an ornament (a fleuron, an
+            // asterism, a dinkus) is a section break: Brill centres it, with
+            // an em of room either side.
+            let ornament = self.preset == Preset::Brill && kind == Kind::Text && is_ornament(text);
+            let after_ornament = self.preset == Preset::Brill
+                && lines.last().is_some_and(|l: &Line| l.paragraph + 1 == k && self.ornament_before);
+            if ornament {
+                look.align = Align::Center;
+                look.indent = (0, 1);
+            }
+            // Prose after a break starts flush, as after a heading.
+            if after_ornament {
+                look.indent = (0, 1);
+            }
             let (up, down) = look.scale;
             let style = TextStyle {
                 size: style.size * up / down,
@@ -553,8 +610,10 @@ impl Display {
             };
             // Room above, unless it opens the text.
             if !lines.is_empty() {
-                top += self.line_height * look.above.0 / look.above.1;
+                let room = run_room(self.preset, kind, before, self.line_height * look.above.0 / look.above.1, self.size);
+                top += if ornament || after_ornament { room.max((self.size + PT / 2) / PT * PT) } else { room };
             }
+            self.ornament_before = ornament;
             let em = |(n, d): (i64, i64)| style.size * n / d;
             let (inset, indent) = (em(look.inset), em(look.indent));
             let full = (self.width - 2 * inset).max(1);
@@ -648,7 +707,7 @@ impl Display {
                         .collect(),
                 });
             }
-            top += set.height;
+            top += set.height.max(self.room.get(&k).copied().unwrap_or(0));
             start += text.len();
         }
         self.lines = lines;
