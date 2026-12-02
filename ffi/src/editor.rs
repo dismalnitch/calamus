@@ -196,6 +196,9 @@ pub enum EditKind {
     Quote,
     Code,
     Equation,
+    /// An object set as a block (a figure, a table): the host draws it in
+    /// the room above the paragraph's text, which is its caption.
+    Embed,
     /// One a newer version made, kept as it is.
     Other { mark: u8 },
 }
@@ -209,6 +212,7 @@ impl From<calamus::editor::Kind> for EditKind {
             Kind::Quote => EditKind::Quote,
             Kind::Code => EditKind::Code,
             Kind::Equation => EditKind::Equation,
+            Kind::Embed => EditKind::Embed,
             Kind::Other(mark) => EditKind::Other { mark },
         }
     }
@@ -223,9 +227,33 @@ impl From<EditKind> for calamus::editor::Kind {
             EditKind::Quote => Kind::Quote,
             EditKind::Code => Kind::Code,
             EditKind::Equation => Kind::Equation,
+            EditKind::Embed => Kind::Embed,
             EditKind::Other { mark } => Kind::Other(mark),
         }
     }
+}
+
+/// One of an object's fields, or one of its lists.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EditField {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EditList {
+    pub key: String,
+    pub values: Vec<String>,
+}
+
+/// An object set as a block (a figure, a table): the host's fields and
+/// lists for it, and where its paragraph's break is (UTF-16).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EditEmbed {
+    pub id: String,
+    pub start: u32,
+    pub fields: Vec<EditField>,
+    pub lists: Vec<EditList>,
 }
 
 /// How the lines of a text sit across its width. Start and end follow the
@@ -545,6 +573,48 @@ impl CalamusEditor {
         let mut e = self.editor();
         let at = e.from_utf16(offset as usize);
         e.set_kind_at(at, kind.into());
+    }
+
+    /// Puts a new object in as a paragraph of its own after the cursor's,
+    /// with `caption` as its text and `fields` (an `id` among them). One
+    /// step. `false` outside a document, or with no `id`.
+    pub fn insert_embed(&self, caption: String, fields: Vec<EditField>) -> bool {
+        let fields: Vec<(String, String)> = fields.into_iter().map(|f| (f.key, f.value)).collect();
+        self.editor().insert_embed(&caption, &fields)
+    }
+
+    /// Every object shown, in the order of the text.
+    pub fn embeds(&self) -> Vec<EditEmbed> {
+        let e = self.editor();
+        e.embeds()
+            .into_iter()
+            .map(|x| EditEmbed {
+                id: x.id,
+                start: e.to_utf16(x.at) as u32,
+                fields: x.fields.into_iter().map(|(key, value)| EditField { key, value }).collect(),
+                lists: x.lists.into_iter().map(|(key, values)| EditList { key, values }).collect(),
+            })
+            .collect()
+    }
+
+    /// Sets field `key` of object `id` (not its `id`). One step.
+    pub fn set_embed_field(&self, id: String, key: String, value: String) -> bool {
+        self.editor().set_embed_field(&id, &key, &value)
+    }
+
+    /// Puts `value` in list `list` of object `id` at `index`. One step.
+    pub fn embed_list_insert(&self, id: String, list: String, index: u32, value: String) -> bool {
+        self.editor().embed_list_insert(&id, &list, index as usize, &value)
+    }
+
+    /// Takes item `index` out of list `list` of object `id`. One step.
+    pub fn embed_list_remove(&self, id: String, list: String, index: u32) -> bool {
+        self.editor().embed_list_remove(&id, &list, index as usize)
+    }
+
+    /// Moves item `from` of list `list` of object `id` to `to`. One step.
+    pub fn embed_list_move(&self, id: String, list: String, from: u32, to: u32) -> bool {
+        self.editor().embed_list_move(&id, &list, from as usize, to as usize)
     }
 
     /// The document's paragraphs as set, in order.

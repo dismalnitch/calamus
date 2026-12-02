@@ -393,6 +393,11 @@ impl Display {
 
     /// The room paragraphs need, by index (scaled points); replaces what
     /// was given before. Whether it changed.
+    /// The room paragraph `k` was given.
+    pub fn room_of(&self, k: usize) -> i64 {
+        self.room.get(&k).copied().unwrap_or(0)
+    }
+
     pub fn set_room(&mut self, room: std::collections::HashMap<usize, i64>) -> bool {
         let changed = room != self.room;
         self.room = room;
@@ -661,10 +666,23 @@ impl Display {
                 strut: style,
                 align: look.align,
             };
+            // An object set as a block (a figure, a table): the host draws it
+            // in the room it's given, above the paragraph's own text, which
+            // is its caption, centred and a little smaller.
+            let embed = kind == Kind::Embed;
+            if embed {
+                look.align = Align::Center;
+                look.indent = (0, 1);
+                look.inset = (0, 1);
+                look.above = (1, 2);
+            }
             // Room above, unless it opens the text.
             if !lines.is_empty() {
                 let room = run_room(self.preset, kind, before, self.line_height * look.above.0 / look.above.1, self.size);
                 top += if ornament || after_ornament { room.max((self.size + PT / 2) / PT * PT) } else { room };
+            }
+            if embed {
+                top += self.room.get(&k).copied().unwrap_or(0);
             }
             self.ornament_before = ornament;
             let em = |(n, d): (i64, i64)| style.size * n / d;
@@ -804,7 +822,7 @@ impl Display {
                         .collect(),
                 });
             }
-            top += set.height.max(self.room.get(&k).copied().unwrap_or(0));
+            top += if embed { set.height } else { set.height.max(self.room.get(&k).copied().unwrap_or(0)) };
             start += text.len();
         }
         self.lines = lines;

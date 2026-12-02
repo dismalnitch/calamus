@@ -21,6 +21,8 @@ use crate::units::{Heading, Offset};
 
 /// Where the strokes are kept in the document's root map.
 const INK: &str = "ink";
+/// Where objects set as blocks are kept in the document's root map.
+const EMBEDS: &str = "embeds";
 
 /// What a step is, by the code it's named with (mamre#84): what an undo
 /// menu would say it takes back.
@@ -594,6 +596,91 @@ impl Buffer {
             Held::Value(v) => Some(v),
             _ => None,
         }
+    }
+
+    // Objects set as blocks (mamre#54): each pinned to its paragraph's
+    // break, in the document's "embeds" set.
+
+    fn find_embeds(&self) -> Option<ListId> {
+        match self.text.get(MapId::ROOT, EMBEDS) {
+            Some(Held::List(list)) => Some(list),
+            _ => None,
+        }
+    }
+
+    /// Pins a new object to the break at byte `at`, with its `fields`.
+    pub fn add_embed(&mut self, at: usize, fields: Vec<(&str, Value)>) -> Option<MapId> {
+        self.ensure_step();
+        let set = match self.find_embeds() {
+            Some(set) => set,
+            None => self.text.set_list(MapId::ROOT, EMBEDS).ok()?.0,
+        };
+        self.text.pin(set, at..at + 1, fields).ok().map(|(id, _)| id)
+    }
+
+    /// Every object, oldest first: its id, and its break's byte while it's
+    /// shown (`None` while its paragraph's break is deleted).
+    pub fn embeds(&self) -> Vec<(MapId, Option<usize>)> {
+        let Some(set) = self.find_embeds() else { return Vec::new() };
+        self.text.pins(set).unwrap_or_default().into_iter().map(|p| (p.id, p.span.map(|r| r.start))).collect()
+    }
+
+    /// What an object holds: its plain fields, and its lists (a table's
+    /// rows and columns), by key.
+    pub fn embed_entries(&self, id: MapId) -> (Vec<(String, Value)>, Vec<(String, ListId)>) {
+        let mut fields = Vec::new();
+        let mut lists = Vec::new();
+        for (key, held) in self.text.entries(id) {
+            match held {
+                Held::Value(v) => fields.push((key, v)),
+                Held::List(l) => lists.push((key, l)),
+                _ => {}
+            }
+        }
+        (fields, lists)
+    }
+
+    /// The plain values in list `list`, in order.
+    pub fn list_values(&self, list: ListId) -> Vec<Value> {
+        self.text
+            .list(list)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(_, h)| match h {
+                Held::Value(v) => Some(v),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Sets one of an object's fields.
+    pub fn set_embed_field(&mut self, id: MapId, key: &str, value: Value) -> bool {
+        self.ensure_step();
+        self.text.set(id, key, value).is_ok()
+    }
+
+    /// An object's list `key`, made if it has none.
+    pub fn embed_list(&mut self, id: MapId, key: &str) -> Option<ListId> {
+        if let Some(Held::List(l)) = self.text.get(id, key) {
+            return Some(l);
+        }
+        self.ensure_step();
+        self.text.set_list(id, key).ok().map(|(l, _)| l)
+    }
+
+    pub fn list_insert(&mut self, list: ListId, index: usize, value: Value) -> bool {
+        self.ensure_step();
+        self.text.list_insert(list, index, vec![value]).is_ok()
+    }
+
+    pub fn list_remove(&mut self, list: ListId, index: usize) -> bool {
+        self.ensure_step();
+        self.text.list_remove(list, index).is_ok()
+    }
+
+    pub fn list_move(&mut self, list: ListId, from: usize, to: usize) -> bool {
+        self.ensure_step();
+        self.text.list_move(list, from, to).is_ok()
     }
 
     fn check_range(&self, range: &Range<usize>) -> Result<(), BufferError> {

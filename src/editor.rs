@@ -29,6 +29,16 @@ use crate::buffer::{step, Buffer, BufferError, Edge, Isolate, Unit};
 use mamre_text::{Changes, Edit, MapId, Value};
 use crate::ink::{self, Binding, DrawnStroke, LineBox, Saved, Shape, Stroke, WordBox};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
+/// An object set as a block (mamre#54): a figure, a table. Its fields and
+/// lists are the host's; `at` is its paragraph's break.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Embed {
+    pub id: String,
+    pub at: usize,
+    pub fields: Vec<(String, String)>,
+    pub lists: Vec<(String, Vec<String>)>,
+}
+
 pub use crate::display::{Affinity, Display, Hold, Line, Place, Preset, Rect, Stop, StopIndex};
 use crate::inline::Mark as InlineMark;
 use crate::layout::Font;
@@ -837,8 +847,116 @@ impl Editor {
         self.layout();
     }
 
+    // MARK: Objects set as blocks (mamre#54)
+
+    /// Puts a new object (a figure, a table) in as a paragraph of its own
+    /// after the one the cursor's in, with `caption` as its text and
+    /// `fields` (`id` among them: the host's name for it) pinned to its
+    /// break. One step. The cursor goes to the end of the caption.
+    /// `false` outside a document, or with no `id`.
+    pub fn insert_embed(&mut self, caption: &str, fields: &[(String, String)]) -> bool {
+        if !self.document || !fields.iter().any(|(k, _)| k == "id") {
+            return false;
+        }
+        let at = self.selection.end.min(self.flat.len());
+        let end = self.flat[at..].find('\n').map_or(self.flat.len(), |i| at + i);
+        self.edit_step();
+        let caption = caption.replace('\n', " ");
+        let (start, added) = self.splice(Range { start: end, end }, &format!("\n{caption}"));
+        let _ = self.buffer.set_kind(start + 1, Kind::Embed);
+        let fields: Vec<(&str, Value)> = fields.iter().map(|(k, v)| (k.as_str(), Value::Str(v.clone()))).collect();
+        let pinned = self.buffer.add_embed(start, fields).is_some();
+        self.buffer.end();
+        self.selection = Range { start: start + added, end: start + added };
+        self.marked = None;
+        self.layout();
+        pinned
+    }
+
+    /// Every object shown, in the order of the text: its fields (its `id`
+    /// among them), its lists, and its break.
+    pub fn embeds(&self) -> Vec<Embed> {
+        let mut out: Vec<Embed> = self
+            .buffer
+            .embeds()
+            .into_iter()
+            .filter_map(|(id, at)| {
+                let at = at?;
+                let (fields, lists) = self.buffer.embed_entries(id);
+                let text = |v: Value| match v {
+                    Value::Str(s) => Some(s),
+                    Value::Int(n) => Some(n.to_string()),
+                    Value::Float(f) => Some(f.to_string()),
+                    Value::Bool(b) => Some(b.to_string()),
+                    _ => None,
+                };
+                let fields: Vec<(String, String)> =
+                    fields.into_iter().filter_map(|(k, v)| Some((k, text(v)?))).collect();
+                let id = fields.iter().find(|(k, _)| k == "id")?.1.clone();
+                let lists = lists
+                    .into_iter()
+                    .map(|(k, l)| (k, self.buffer.list_values(l).into_iter().filter_map(text).collect()))
+                    .collect();
+                Some(Embed { id, at, fields, lists })
+            })
+            .collect();
+        out.sort_by_key(|e| e.at);
+        out
+    }
+
+    fn embed_pin(&self, id: &str) -> Option<MapId> {
+        self.buffer.embeds().into_iter().map(|(pin, _)| pin).find(|&pin| {
+            self.buffer.embed_entries(pin).0.iter().any(|(k, v)| k == "id" && *v == Value::Str(id.to_string()))
+        })
+    }
+
+    /// Sets field `key` of object `id`. One step.
+    pub fn set_embed_field(&mut self, id: &str, key: &str, value: &str) -> bool {
+        let Some(pin) = self.embed_pin(id) else { return false };
+        if key == "id" {
+            return false;
+        }
+        self.edit_step();
+        let done = self.buffer.set_embed_field(pin, key, Value::Str(value.to_string()));
+        self.buffer.end();
+        done
+    }
+
+    /// Puts `value` in list `list` of object `id` at `index` (a table's new
+    /// row, say). One step.
+    pub fn embed_list_insert(&mut self, id: &str, list: &str, index: usize, value: &str) -> bool {
+        let Some(pin) = self.embed_pin(id) else { return false };
+        self.edit_step();
+        let done = self
+            .buffer
+            .embed_list(pin, list)
+            .is_some_and(|l| self.buffer.list_insert(l, index, Value::Str(value.to_string())));
+        self.buffer.end();
+        done
+    }
+
+    /// Takes item `index` out of list `list` of object `id`. One step.
+    pub fn embed_list_remove(&mut self, id: &str, list: &str, index: usize) -> bool {
+        let Some(pin) = self.embed_pin(id) else { return false };
+        self.edit_step();
+        let done = self.buffer.embed_list(pin, list).is_some_and(|l| self.buffer.list_remove(l, index));
+        self.buffer.end();
+        done
+    }
+
+    /// Moves item `from` of list `list` of object `id` to `to`. One step.
+    pub fn embed_list_move(&mut self, id: &str, list: &str, from: usize, to: usize) -> bool {
+        let Some(pin) = self.embed_pin(id) else { return false };
+        self.edit_step();
+        let done = self.buffer.embed_list(pin, list).is_some_and(|l| self.buffer.list_move(l, from, to));
+        self.buffer.end();
+        done
+    }
+
     /// The paragraphs as set, in order: what each is, and where on the
-    /// page. In a document the hidden opening one is left out.
+    /// page. In a document the hidden opening one is left out. An object's
+    /// paragraph takes in its room above the caption, where the host draws
+    /// it.
     pub fn blocks(&self) -> Vec<Block> {
         let paragraphs = self.buffer.paragraphs();
         let mut out: Vec<Block> = Vec::new();
@@ -851,11 +969,12 @@ impl Editor {
             }
             last = Some(line.paragraph);
             let Some(p) = paragraphs.get(line.paragraph) else { continue };
+            let above = if p.kind == Kind::Embed { self.display.room_of(line.paragraph) } else { 0 };
             out.push(Block {
                 range: Range { start: p.range.start, end: p.range.end },
                 kind: p.kind,
-                top: line.top,
-                height: line.height,
+                top: line.top - above,
+                height: line.height + above,
             });
         }
         out
@@ -2621,6 +2740,107 @@ mod tests {
         assert!(top(&e, 3) >= top(&e, 2) + 100 * PT, "{} vs {}", top(&e, 3), top(&e, 2));
         e.set_room(&[]);
         assert_eq!(top(&e, 3), before);
+    }
+
+    fn fields(id: &str, kind: &str) -> Vec<(String, String)> {
+        vec![("id".into(), id.into()), ("kind".into(), kind.into())]
+    }
+
+    #[test]
+    fn an_object_goes_in_as_a_paragraph_after_the_cursors_with_its_caption() {
+        let mut e = document("\nOne\nTwo");
+        e.set_selection(Range { start: 2, end: 2 }); // in "One"
+        assert!(e.insert_embed("Figure 1. A tablet", &fields("fig1", "figure")));
+        assert_eq!(e.text(), "\nOne\nFigure 1. A tablet\nTwo");
+        let embeds = e.embeds();
+        assert_eq!(embeds.len(), 1);
+        assert_eq!(embeds[0].id, "fig1");
+        assert_eq!(embeds[0].at, "\nOne".len());
+        assert!(embeds[0].fields.contains(&("kind".into(), "figure".into())));
+        assert_eq!(e.blocks().iter().filter(|b| b.kind == Kind::Embed).count(), 1);
+        // Its block starts just after its break: how a host finds it.
+        let block = e.blocks().into_iter().find(|b| b.kind == Kind::Embed).unwrap();
+        assert_eq!(block.range.start, embeds[0].at + 1);
+        // The cursor is at the end of the caption.
+        assert_eq!(e.selection().end, "\nOne\nFigure 1. A tablet".len());
+        // Not outside a document, nor without an id.
+        assert!(!e.insert_embed("x", &[("kind".into(), "figure".into())]));
+    }
+
+    #[test]
+    fn an_objects_room_is_above_its_caption_and_its_block_takes_it_in() {
+        let mut e = document("\nOne\nTwo");
+        e.set_selection(Range { start: 2, end: 2 });
+        e.insert_embed("Caption", &fields("t", "table"));
+        let cap = e.text().find("Caption").unwrap();
+        let line = |e: &Editor, p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().clone();
+        let before = line(&e, 2).top;
+        e.set_room(&[(cap, 120 * PT)]);
+        let caption = line(&e, 2);
+        assert!(caption.top >= before + 120 * PT, "the caption is below the room: {} vs {before}", caption.top);
+        let block = e.blocks().into_iter().find(|b| b.kind == Kind::Embed).unwrap();
+        assert_eq!(block.top, caption.top - 120 * PT, "the block starts at the room");
+        assert_eq!(block.height, caption.height + 120 * PT);
+        // The next paragraph comes after the caption, not after more room.
+        assert!(line(&e, 3).top >= caption.top + caption.height);
+        assert!(line(&e, 3).top < caption.top + caption.height + 120 * PT);
+    }
+
+    #[test]
+    fn a_tables_rows_and_columns_are_edited_in_steps_that_undo() {
+        let mut e = document("\nOne");
+        e.set_selection(Range { start: 2, end: 2 });
+        e.insert_embed("", &fields("t", "table"));
+        assert!(e.embed_list_insert("t", "rows", 0, "r1"));
+        assert!(e.embed_list_insert("t", "columns", 0, "c1"));
+        assert!(e.embed_list_insert("t", "columns", 1, "c2"));
+        assert!(e.set_embed_field("t", "header", "true"));
+        let t = e.embeds().remove(0);
+        let list = |t: &Embed, k: &str| t.lists.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()).unwrap_or_default();
+        assert_eq!(list(&t, "rows"), ["r1"]);
+        assert_eq!(list(&t, "columns"), ["c1", "c2"]);
+        assert!(t.fields.contains(&("header".into(), "true".into())));
+        assert!(!e.set_embed_field("t", "id", "other"), "an object keeps its id");
+        assert!(e.embed_list_move("t", "columns", 1, 0));
+        assert_eq!(list(&e.embeds()[0], "columns"), ["c2", "c1"]);
+        // Each is a step: undo takes them back one at a time.
+        e.undo();
+        assert_eq!(list(&e.embeds()[0], "columns"), ["c1", "c2"]);
+        e.undo();
+        assert!(!e.embeds()[0].fields.contains(&("header".into(), "true".into())));
+        assert!(e.embed_list_remove("t", "columns", 1));
+        assert_eq!(list(&e.embeds()[0], "columns"), ["c1"]);
+    }
+
+    #[test]
+    fn deleting_an_objects_paragraph_hides_it_and_undo_brings_it_back() {
+        let mut e = document("\nOne\nTwo");
+        e.set_selection(Range { start: 2, end: 2 });
+        e.insert_embed("Fig", &fields("f", "figure"));
+        e.embed_list_insert("f", "rows", 0, "r1");
+        let at = e.embeds()[0].at;
+        e.replace(Range { start: at, end: at + "\nFig".len() }, "");
+        assert_eq!(e.text(), "\nOne\nTwo");
+        assert!(e.embeds().is_empty(), "hidden with its break");
+        e.undo();
+        assert_eq!(e.text(), "\nOne\nFig\nTwo");
+        assert_eq!(e.embeds().len(), 1);
+        assert_eq!(e.embeds()[0].lists[0].1, ["r1"], "back as itself");
+    }
+
+    #[test]
+    fn an_object_keeps_its_place_through_a_history_saved_and_opened() {
+        let mut e = document("\nOne");
+        e.set_selection(Range { start: 2, end: 2 });
+        e.insert_embed("Fig", &fields("f", "figure"));
+        let history = e.history();
+        let text = e.text().to_string();
+        let inter = Font::from_bytes(include_bytes!("../fonts/Inter-Regular.ttf").to_vec()).unwrap();
+        let mut back = Editor::open(&history, "me", &text, Arc::new(inter), vec![], 17 * PT, 24 * PT, 300 * PT);
+        back.set_document(true);
+        assert_eq!(back.embeds().len(), 1);
+        assert_eq!(back.embeds()[0].id, "f");
+        assert!(back.blocks().iter().any(|b| b.kind == Kind::Embed));
     }
 
     #[test]
