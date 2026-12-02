@@ -1383,6 +1383,16 @@ impl Editor {
         self.display.preset()
     }
 
+    /// Room for paragraphs, by the byte they start at: each at least that
+    /// tall (scaled points), the extra below its lines. Replaces what was
+    /// given before.
+    pub fn set_room(&mut self, room: &[(usize, i64)]) {
+        let by_paragraph = room.iter().map(|&(at, h)| (self.paragraph_index(at), h)).collect();
+        if self.display.set_room(by_paragraph) {
+            self.layout();
+        }
+    }
+
     // UTF-16, for platforms that count in it
 
     /// The UTF-16 offset of byte `offset` (clamped, and moved back to the
@@ -2483,6 +2493,18 @@ mod tests {
         // Code too: room between the equations and the code, and after it.
         assert!(gap(3, 4) >= em, "equations to code: {}", gap(3, 4));
         assert!(gap(4, 5) >= em && gap(4, 5) % PT == 0, "after code: {}", gap(4, 5));
+    }
+
+    #[test]
+    fn room_given_to_a_paragraph_pushes_the_next_down() {
+        let mut e = document("\nOne\nTwo\nThree");
+        let top = |e: &Editor, p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().top;
+        let before = top(&e, 3);
+        let two = e.text().find("Two").unwrap();
+        e.set_room(&[(two, 100 * PT)]);
+        assert!(top(&e, 3) >= top(&e, 2) + 100 * PT, "{} vs {}", top(&e, 3), top(&e, 2));
+        e.set_room(&[]);
+        assert_eq!(top(&e, 3), before);
     }
 
     #[test]

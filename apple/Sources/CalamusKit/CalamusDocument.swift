@@ -24,6 +24,13 @@ public final class DocumentHandle {
         if current != self.current { self.current = current }
     }
 
+    /// Room for paragraphs the page draws over (an equation, say): each
+    /// at least `height` points tall, by where it starts. Replaces what was
+    /// given before.
+    public func setRoom(_ room: [(start: Int, height: CGFloat)]) {
+        view?.room = room.map { EditRoom(start: UInt32($0.start), height: Double($0.height)) }
+    }
+
     /// Make a paragraph a kind.
     public func turn(_ block: EditBlock, into kind: EditKind) {
         view?.setKind(kind, at: Int(block.range.start))

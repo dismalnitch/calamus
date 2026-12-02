@@ -35,6 +35,11 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         didSet { if align != oldValue { change { $0.setAlign(align: align) } } }
     }
     /// How each kind of paragraph is set (a document's).
+    /// Room the host draws in, by paragraph (an equation set from its
+    /// TeX): each at least that tall.
+    var room: [EditRoom] = [] {
+        didSet { if room != oldValue { change { $0.setRoom(room: room) } } }
+    }
     var preset: EditPreset = .plain {
         didSet { if preset != oldValue { change { $0.setPreset(preset: preset) } } }
     }

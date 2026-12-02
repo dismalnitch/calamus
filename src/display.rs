@@ -146,6 +146,10 @@ pub struct Display {
     preset: Preset,
     /// A paragraph being written, whose first lines stay as they were.
     hold: Option<Hold>,
+    /// Room the host wants for paragraphs, by index: at least that tall,
+    /// the rest below their lines (for what the host draws over them, as
+    /// an equation set from its TeX).
+    room: std::collections::HashMap<usize, i64>,
 }
 
 /// How a document's paragraphs are set, kind by kind.
@@ -304,6 +308,7 @@ impl Display {
             align: Align::Ragged,
             preset: Preset::Plain,
             hold: None,
+            room: std::collections::HashMap::new(),
         }
     }
 
@@ -320,6 +325,14 @@ impl Display {
     /// How each kind of paragraph is set, for the next [`Display::set`].
     pub fn set_preset(&mut self, preset: Preset) {
         self.preset = preset;
+    }
+
+    /// The room paragraphs need, by index (scaled points); replaces what
+    /// was given before. Whether it changed.
+    pub fn set_room(&mut self, room: std::collections::HashMap<usize, i64>) -> bool {
+        let changed = room != self.room;
+        self.room = room;
+        changed
     }
 
     pub fn preset(&self) -> Preset {
@@ -666,7 +679,7 @@ impl Display {
                         .collect(),
                 });
             }
-            top += set.height;
+            top += set.height.max(self.room.get(&k).copied().unwrap_or(0));
             start += text.len();
         }
         self.lines = lines;
