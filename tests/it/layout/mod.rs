@@ -15,3 +15,4 @@ mod paragraph;
 mod private_use;
 mod quran;
 mod runs;
+mod tatweel;
