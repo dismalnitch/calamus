@@ -613,6 +613,21 @@ uint64_t uniffi_calamus_ffi_fn_constructor_editorfont_new(RustBuffer data, RustC
 RustBuffer uniffi_calamus_ffi_fn_func_stabilise_ink(RustBuffer points, double radius, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_SET_EQUATION
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_SET_EQUATION
+RustBuffer uniffi_calamus_ffi_fn_func_set_equation(RustBuffer source, RustBuffer syntax, RustBuffer face, double size, int8_t display, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TEX_TO_TYPST
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TEX_TO_TYPST
+RustBuffer uniffi_calamus_ffi_fn_func_tex_to_typst(RustBuffer tex, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TYPST_TO_TEX
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TYPST_TO_TEX
+RustBuffer uniffi_calamus_ffi_fn_func_typst_to_tex(RustBuffer typst, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_CALAMUS_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_CALAMUS_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_calamus_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -876,6 +891,24 @@ void ffi_calamus_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_STABILISE_INK
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_STABILISE_INK
 uint16_t uniffi_calamus_ffi_checksum_func_stabilise_ink(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_SET_EQUATION
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_SET_EQUATION
+uint16_t uniffi_calamus_ffi_checksum_func_set_equation(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TEX_TO_TYPST
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TEX_TO_TYPST
+uint16_t uniffi_calamus_ffi_checksum_func_tex_to_typst(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TYPST_TO_TEX
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TYPST_TO_TEX
+uint16_t uniffi_calamus_ffi_checksum_func_typst_to_tex(void
     
 );
 #endif
