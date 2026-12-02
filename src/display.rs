@@ -42,7 +42,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub use crate::caret::Affinity;
 use crate::bidi::{self, Stretch};
 use crate::buffer::{Isolate, Kind};
-use crate::layout::{Align, Font, Glyph, Run, Style, TextStyle, is_space, line_shift, set_paragraph_bidi};
+use crate::layout::{Align, Font, Glyph, Run, Style, TextStyle, is_space, line_shift, set_paragraph_keeping};
 
 /// A rectangle in scaled points, from the top-left of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +142,71 @@ pub struct Display {
     /// Whether the text opens with a break that isn't shown: the one a
     /// document starts with so its first paragraph can have a kind.
     opening_hidden: bool,
+    /// How each kind of paragraph is set.
+    preset: Preset,
+    /// A paragraph being written, whose first lines stay as they were.
+    hold: Option<Hold>,
+}
+
+/// How a document's paragraphs are set, kind by kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Preset {
+    /// Every paragraph in the display's alignment; headings larger.
+    #[default]
+    Plain,
+    /// A scholarly monograph's page, after Brill's: prose justified, each
+    /// paragraph's first line indented unless it follows a heading or
+    /// opens the text; headings centred (the first level) or set apart;
+    /// quotations inset and a little smaller; code ragged; equations
+    /// centred.
+    Brill,
+}
+
+/// The first lines of paragraph `paragraph`, kept: where each ended, in
+/// the paragraph's own bytes (see
+/// [`set_paragraph_keeping`](crate::layout::set_paragraph_keeping)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    pub paragraph: usize,
+    pub ends: Vec<usize>,
+}
+
+/// How one paragraph is set: its alignment, how much larger than the text
+/// (a fraction), the room above it, and how far in its first line and its
+/// sides are, in ems of its own size.
+struct Look {
+    align: Align,
+    scale: (i64, i64),
+    above: (i64, i64),
+    indent: (i64, i64),
+    inset: (i64, i64),
+}
+
+fn look(preset: Preset, kind: Kind, before: Option<Kind>, align: Align) -> Look {
+    let plain = Look {
+        align,
+        scale: scale(kind),
+        above: if kind.is_heading() { (1, 2) } else { (0, 1) },
+        indent: (0, 1),
+        inset: (0, 1),
+    };
+    match preset {
+        Preset::Plain => plain,
+        Preset::Brill => match kind {
+            Kind::Text => Look {
+                align: Align::Justified,
+                indent: if before == Some(Kind::Text) { (6, 5) } else { (0, 1) },
+                ..plain
+            },
+            Kind::Heading(1) => Look { align: Align::Center, scale: (3, 2), above: (1, 1), ..plain },
+            Kind::Heading(2) => Look { align: Align::Ragged, scale: (6, 5), above: (3, 4), ..plain },
+            Kind::Heading(_) => Look { align: Align::Ragged, scale: (1, 1), above: (1, 2), ..plain },
+            Kind::Quote => Look { align: Align::Justified, scale: (9, 10), above: (1, 4), inset: (3, 2), ..plain },
+            Kind::Code => Look { align: Align::Ragged, ..plain },
+            Kind::Equation => Look { align: Align::Center, above: (1, 4), ..plain },
+            _ => plain,
+        },
+    }
 }
 
 /// How much larger than the text a kind is set, as a fraction.
@@ -219,6 +284,8 @@ impl Display {
             kinds: Vec::new(),
             opening_hidden: false,
             align: Align::Ragged,
+            preset: Preset::Plain,
+            hold: None,
         }
     }
 
@@ -230,6 +297,36 @@ impl Display {
 
     pub fn align(&self) -> Align {
         self.align
+    }
+
+    /// How each kind of paragraph is set, for the next [`Display::set`].
+    pub fn set_preset(&mut self, preset: Preset) {
+        self.preset = preset;
+    }
+
+    pub fn preset(&self) -> Preset {
+        self.preset
+    }
+
+    /// The paragraph to keep the first lines of, for the next
+    /// [`Display::set`] (and only that one).
+    pub fn set_hold(&mut self, hold: Option<Hold>) {
+        self.hold = hold;
+    }
+
+    /// The lines to keep while typing at byte `offset`: those of its
+    /// paragraph above the line it's on, as now set.
+    pub fn hold_at(&self, offset: usize) -> Option<Hold> {
+        let i = self.lines.partition_point(|l| l.start <= offset).checked_sub(1)?;
+        let paragraph = self.lines[i].paragraph;
+        let first = self.lines[..=i].iter().rposition(|l| l.paragraph != paragraph).map_or(0, |f| f + 1);
+        let from = self.lines[first].start;
+        Some(Hold { paragraph, ends: self.lines[first + 1..=i].iter().map(|l| l.start - from).collect() })
+    }
+
+    /// How many lines paragraph `paragraph` is set in.
+    pub fn lines_of(&self, paragraph: usize) -> usize {
+        self.lines.iter().filter(|l| l.paragraph == paragraph).count()
     }
 
     /// What each paragraph is, for the next [`Display::set`]: headings
@@ -441,7 +538,10 @@ impl Display {
                 continue;
             }
             let kind = self.kinds.get(k).copied().unwrap_or(Kind::Text);
-            let (up, down) = scale(kind);
+            // The paragraph shown before this one, if any.
+            let before = lines.last().map(|l: &Line| self.kinds.get(l.paragraph).copied().unwrap_or(Kind::Text));
+            let look = look(self.preset, kind, before, self.align);
+            let (up, down) = look.scale;
             let style = TextStyle {
                 size: style.size * up / down,
                 line_height: style.line_height * up / down,
@@ -449,12 +549,16 @@ impl Display {
             };
             let paragraph_style = Style {
                 strut: style,
-                align: self.align,
+                align: look.align,
             };
-            // Room above a heading, unless it opens the text.
-            if kind.is_heading() && !lines.is_empty() {
-                top += self.line_height / 2;
+            // Room above, unless it opens the text.
+            if !lines.is_empty() {
+                top += self.line_height * look.above.0 / look.above.1;
             }
+            let em = |(n, d): (i64, i64)| style.size * n / d;
+            let (inset, indent) = (em(look.inset), em(look.indent));
+            let full = (self.width - 2 * inset).max(1);
+            let widths = [(full - indent).max(1), full];
             let graphemes: Vec<usize> = text
                 .grapheme_indices(true)
                 .map(|(i, _)| i)
@@ -475,7 +579,12 @@ impl Display {
                 len: text.len(),
                 style,
             }];
-            let set = set_paragraph_bidi(text, &runs, &paragraph_style, &[self.width], base, &levels, true, true);
+            let kept = match &self.hold {
+                Some(h) if h.paragraph == k => h.ends.as_slice(),
+                _ => &[],
+            };
+            let set =
+                set_paragraph_keeping(text, &runs, &paragraph_style, &widths, base, &levels, true, true, kept);
             let count = set.lines.len();
             for (i, line) in set.lines.iter().enumerate() {
                 let last = i + 1 == count;
@@ -499,8 +608,17 @@ impl Display {
                 } else {
                     line.text.start + text[line.text.start..line.text.end].trim_end_matches(is_space).len()
                 };
-                let (stops, visual, stretch) =
-                    line_stops(&on_line, drawn, &line.glyphs, &levels, base, self.width, self.align);
+                // The line's own width, and how far in from the left it
+                // starts: its sides inset, and a first line indented at
+                // the end it starts from.
+                let width = widths[i.min(1)];
+                let rtl = base % 2 == 1;
+                let left = inset + if i == 0 && !rtl { indent } else { 0 };
+                let (mut stops, visual, stretch) =
+                    line_stops(&on_line, drawn, &line.glyphs, &levels, base, width, look.align);
+                for stop in &mut stops {
+                    stop.x += left;
+                }
                 lines.push(Line {
                     top: top + line.top,
                     height: line.height,
@@ -524,6 +642,7 @@ impl Display {
                         .iter()
                         .map(|g| Glyph {
                             cluster: start + g.cluster,
+                            x: g.x + left,
                             ..*g
                         })
                         .collect(),

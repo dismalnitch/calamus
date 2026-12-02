@@ -29,7 +29,7 @@ use crate::buffer::{step, Buffer, BufferError, Edge, Isolate, Unit};
 use mamre_text::{Changes, Edit, MapId, Value};
 use crate::ink::{self, Binding, DrawnStroke, LineBox, Saved, Shape, Stroke, WordBox};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
-pub use crate::display::{Affinity, Display, Line, Place, Rect, Stop, StopIndex};
+pub use crate::display::{Affinity, Display, Hold, Line, Place, Preset, Rect, Stop, StopIndex};
 use crate::layout::Font;
 
 /// The side of its offset the cursor is on.
@@ -109,6 +109,30 @@ pub struct Editor {
     boundaries: Vec<usize>,
     /// Whether the text is a document ([`Editor::set_document`]).
     document: bool,
+    /// When the paragraph being written is set again in full.
+    retypeset: Retypeset,
+    /// The paragraph typed into since it was last set in full, whose
+    /// lines above the cursor's stay where they are until then.
+    holding: Option<usize>,
+    /// The lines to keep at the next layout (and only that one).
+    hold_next: Option<Hold>,
+}
+
+/// When a paragraph being written is set again in full (its breaks chosen
+/// over the whole paragraph, which can move every line of it). Until then
+/// the lines above the one being typed stay where they are, and the rest
+/// is set first fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Retypeset {
+    /// On every keystroke.
+    #[default]
+    EveryKey,
+    /// When a word ends: a space or punctuation is typed.
+    Word,
+    /// When a sentence ends: a space after `.`, `!`, `?`, `;` or `:`.
+    Sentence,
+    /// When the line being typed fills and the text goes on to the next.
+    Line,
 }
 
 /// A paragraph as set: what it is and where it is on the page.
@@ -215,6 +239,9 @@ impl Editor {
             marked: None,
             boundaries: Vec::new(),
             document: false,
+            retypeset: Retypeset::EveryKey,
+            holding: None,
+            hold_next: None,
         }
     }
 
@@ -719,11 +746,27 @@ impl Editor {
             self.typed_to = None;
             return;
         }
+        // Typing into a paragraph set in full only now and then: keep the
+        // lines above the cursor's, and see afterwards whether it's time.
+        let held = (typing && self.retypeset != Retypeset::EveryKey && self.marked.is_none())
+            .then(|| self.display.hold_at(range.start))
+            .flatten();
+        let lines_before = held.as_ref().map(|h| self.display.lines_of(h.paragraph));
+        let paragraph = held.as_ref().map(|h| h.paragraph);
+        self.hold_next = held;
         let (start, added) = self.splice(range, text);
         self.selection = Range {
             start: start + added,
             end: start + added,
         };
+        if let Some(p) = paragraph {
+            self.holding = Some(p);
+            if self.time_to_retypeset(text, start, p, lines_before.unwrap_or(0)) {
+                self.retypeset_now();
+            }
+        } else if self.holding.is_some() {
+            self.holding = None;
+        }
         self.typed_to = typing.then_some(start + added);
         if !typing {
             self.buffer.end();
@@ -912,6 +955,11 @@ impl Editor {
             self.buffer.end();
         }
         self.buffer.begin(step::DELETE, sel.start == sel.end);
+        let held = (sel.start == sel.end && self.retypeset != Retypeset::EveryKey && !self.flat[range.start..range.end].contains('\n'))
+            .then(|| self.display.hold_at(range.start))
+            .flatten();
+        self.holding = held.as_ref().map(|h| h.paragraph);
+        self.hold_next = held;
         let (start, _) = self.splice(range, "");
         self.selection = Range { start, end: start };
         self.marked = None;
@@ -1096,6 +1144,56 @@ impl Editor {
             self.boundary_at_or_after(b)
         };
         self.selection = Range { start, end };
+        if let Some(p) = self.holding
+            && self.paragraph_index(start) != p
+        {
+            self.retypeset_now();
+        }
+    }
+
+    /// When the paragraph being written is set again in full.
+    pub fn set_retypeset(&mut self, retypeset: Retypeset) {
+        self.retypeset = retypeset;
+        self.retypeset_now();
+    }
+
+    pub fn retypeset(&self) -> Retypeset {
+        self.retypeset
+    }
+
+    /// Whether a paragraph has been typed into since it was set in full.
+    pub fn is_holding(&self) -> bool {
+        self.holding.is_some()
+    }
+
+    /// Set the paragraph being written again in full now (after a pause,
+    /// say), if it's waiting.
+    pub fn retypeset_now(&mut self) {
+        if self.holding.take().is_some() {
+            self.layout();
+        }
+    }
+
+    /// Which paragraph byte `at` is in, counting the text's line ends.
+    fn paragraph_index(&self, at: usize) -> usize {
+        self.flat[..at.min(self.flat.len())].matches('\n').count()
+    }
+
+    /// Whether `typed`, just put in at `at` in paragraph `paragraph` (which
+    /// was `lines_before` lines), ends what [`Retypeset`] waits for.
+    fn time_to_retypeset(&self, typed: &str, at: usize, paragraph: usize, lines_before: usize) -> bool {
+        let ends_word = |c: char| c.is_whitespace() || ",.;:!?)]}\u{201D}\u{2019}".contains(c);
+        match self.retypeset {
+            Retypeset::EveryKey => true,
+            Retypeset::Word => typed.chars().any(ends_word),
+            Retypeset::Sentence => {
+                typed.chars().any(char::is_whitespace)
+                    && self.flat[..at]
+                        .trim_end_matches(|c: char| "\"'\u{201D}\u{2019})]".contains(c))
+                        .ends_with(['.', '!', '?', ';', ':'])
+            }
+            Retypeset::Line => self.display.lines_of(paragraph) > lines_before,
+        }
     }
 
     pub fn marked(&self) -> Option<Range<usize>> {
@@ -1271,6 +1369,18 @@ impl Editor {
 
     pub fn align(&self) -> crate::layout::Align {
         self.display.align()
+    }
+
+    /// How each kind of paragraph is set (the host keeps it, as alignment).
+    pub fn set_preset(&mut self, preset: Preset) {
+        if preset != self.display.preset() {
+            self.display.set_preset(preset);
+            self.layout();
+        }
+    }
+
+    pub fn preset(&self) -> Preset {
+        self.display.preset()
     }
 
     // UTF-16, for platforms that count in it
@@ -1570,7 +1680,9 @@ impl Editor {
         } else {
             self.display.set_kinds(Vec::new(), false);
         }
+        self.display.set_hold(self.hold_next.take());
         self.display.set(&self.flat, &self.buffer.isolates());
+        self.display.set_hold(None);
         self.refresh_marks();
     }
 
@@ -2245,6 +2357,118 @@ mod tests {
         stops.dedup();
         assert_eq!(stops, e.boundaries);
     }
+
+    // Typesetting in place: a paragraph set in full only now and then.
+
+    const LONG: &str = "Long ago, the students in Old Babylonian Nippur learned to write by copying lexical lists first and then model lines set by a teacher";
+
+    fn brill(text: &str, retypeset: Retypeset) -> Editor {
+        let mut e = document(text);
+        e.set_preset(Preset::Brill);
+        e.set_retypeset(retypeset);
+        let end = e.len();
+        e.set_selection(r(end, end));
+        e
+    }
+
+    /// Each line as set: where it starts, and its glyphs' places.
+    fn set_lines(e: &Editor) -> Vec<(usize, Vec<i64>)> {
+        e.lines().iter().map(|l| (l.start, l.glyphs.iter().map(|g| g.x).collect())).collect()
+    }
+
+    #[test]
+    fn lines_above_the_cursor_stay_while_a_word_is_typed() {
+        let mut e = brill(&format!("\n{LONG} {LONG}"), Retypeset::Word);
+        type_in(&mut e, " ");
+        let before = set_lines(&e);
+        assert!(before.len() >= 3, "{} lines", before.len());
+        for c in ["s", "c", "r", "i", "b", "e", "s", "s", "s", "s", "s", "s", "s", "s"] {
+            type_in(&mut e, c);
+            let now = set_lines(&e);
+            let caret_line = now.iter().rposition(|l| l.0 <= e.selection().start).unwrap();
+            assert!(e.is_holding());
+            assert_eq!(now[..caret_line], before[..caret_line], "after {c}");
+        }
+    }
+
+    #[test]
+    fn a_word_end_sets_the_paragraph_in_full() {
+        let mut e = brill(&format!("\n{LONG} {LONG}"), Retypeset::Word);
+        type_in(&mut e, " scribes and");
+        assert!(e.is_holding());
+        type_in(&mut e, " ");
+        assert!(!e.is_holding());
+        let fresh = brill(&e.text(), Retypeset::EveryKey);
+        assert_eq!(set_lines(&e), set_lines(&fresh));
+    }
+
+    #[test]
+    fn a_sentence_waits_for_its_end() {
+        let mut e = brill(&format!("\n{LONG}"), Retypeset::Sentence);
+        type_in(&mut e, " and so");
+        assert!(e.is_holding());
+        type_in(&mut e, " on. ");
+        assert!(!e.is_holding());
+        let fresh = brill(&e.text(), Retypeset::EveryKey);
+        assert_eq!(set_lines(&e), set_lines(&fresh));
+    }
+
+    #[test]
+    fn a_line_waits_for_the_text_to_go_on_to_the_next() {
+        let mut e = brill("\nA short one", Retypeset::Line);
+        type_in(&mut e, " and");
+        assert!(e.is_holding());
+        let lines = e.lines().len();
+        let mut typed = 0;
+        loop {
+            type_in(&mut e, "w");
+            typed += 1;
+            if e.lines().len() > lines {
+                break;
+            }
+            assert!(e.is_holding(), "after {typed}");
+            if typed % 5 == 0 {
+                type_in(&mut e, " ");
+                if e.lines().len() > lines {
+                    break;
+                }
+                assert!(e.is_holding(), "a space alone doesn't end a line");
+            }
+        }
+        assert!(!e.is_holding(), "the text went on to a new line");
+    }
+
+    #[test]
+    fn leaving_the_paragraph_sets_it_in_full() {
+        let mut e = brill(&format!("\nFirst\n{LONG}"), Retypeset::Sentence);
+        type_in(&mut e, " and");
+        assert!(e.is_holding());
+        e.set_selection(r(2, 2));
+        assert!(!e.is_holding());
+    }
+
+    #[test]
+    fn brill_indents_prose_after_prose_only() {
+        let mut e = brill(&format!("\nHeading\n{LONG}\n{LONG}"), Retypeset::EveryKey);
+        e.set_kind_at(1, Kind::Heading(1));
+        let first_x = |p: usize| e.lines().iter().find(|l| l.paragraph == p).unwrap().glyphs[0].x;
+        assert_eq!(first_x(2), 0, "after a heading");
+        assert!(first_x(3) > 0, "after prose");
+        // The heading's centred.
+        assert!(first_x(1) > 0);
+        // Indented lines are still justified to the edge.
+        let width = e.width();
+        let line = e.lines().iter().find(|l| l.paragraph == 3).unwrap();
+        let last = line.glyphs.last().unwrap();
+        assert!((last.x + last.advance - width).abs() < 2 * PT, "{} vs {width}", last.x + last.advance);
+    }
+
+    #[test]
+    fn the_plain_preset_indents_nothing() {
+        let e = document(&format!("\n{LONG}\n{LONG}"));
+        assert!(e.lines().iter().all(|l| l.glyphs.first().is_none_or(|g| g.x == 0)));
+    }
+
 }
 
 /// A stroke along words that were `width` wide on one line, laid along the

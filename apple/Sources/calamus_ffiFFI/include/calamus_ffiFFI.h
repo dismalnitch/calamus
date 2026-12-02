@@ -348,6 +348,11 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_history(uint64_t ptr, Rust
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_ink(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_IS_HOLDING
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_IS_HOLDING
+int8_t uniffi_calamus_ffi_fn_method_calamuseditor_is_holding(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_KEPT_IN_RECTS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_KEPT_IN_RECTS
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_kept_in_rects(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -413,6 +418,11 @@ int8_t uniffi_calamus_ffi_fn_method_calamuseditor_remove_stroke(uint64_t ptr, ui
 void uniffi_calamus_ffi_fn_method_calamuseditor_replace(uint64_t ptr, RustBuffer range, RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_RETYPESET_NOW
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_RETYPESET_NOW
+void uniffi_calamus_ffi_fn_method_calamuseditor_retypeset_now(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SELECTION
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SELECTION
 RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_selection(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -456,6 +466,16 @@ void uniffi_calamus_ffi_fn_method_calamuseditor_set_kind_at(uint64_t ptr, uint32
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_MARKED_TEXT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_MARKED_TEXT
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_marked_text(uint64_t ptr, RustBuffer text, RustBuffer selected, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_PRESET
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_PRESET
+void uniffi_calamus_ffi_fn_method_calamuseditor_set_preset(uint64_t ptr, RustBuffer preset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_RETYPESET
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_RETYPESET
+void uniffi_calamus_ffi_fn_method_calamuseditor_set_retypeset(uint64_t ptr, RustBuffer retypeset, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_SELECTION
@@ -911,6 +931,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_ink(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_IS_HOLDING
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_IS_HOLDING
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_is_holding(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_KEPT_IN_RECTS
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_KEPT_IN_RECTS
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_kept_in_rects(void
@@ -989,6 +1015,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_replace(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_RETYPESET_NOW
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_RETYPESET_NOW
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_retypeset_now(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SELECTION
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SELECTION
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_selection(void
@@ -1040,6 +1072,18 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_kind_at(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_MARKED_TEXT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_MARKED_TEXT
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_marked_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_PRESET
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_PRESET
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_preset(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_RETYPESET
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_RETYPESET
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_retypeset(void
     
 );
 #endif

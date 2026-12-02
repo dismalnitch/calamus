@@ -390,6 +390,31 @@ pub fn set_paragraph_bidi(
     keep_spaces: bool,
     break_words: bool,
 ) -> Paragraph {
+    set_paragraph_keeping(text, runs, style, line_widths, base, levels, keep_spaces, break_words, &[])
+}
+
+/// [`set_paragraph_bidi`], keeping some lines as they were: `kept` is
+/// where each of the paragraph's first lines ended (the byte after the
+/// spaces it broke at, which is where the next line starts), as an earlier
+/// setting broke them. Those lines break there again, justified or not;
+/// the rest of the paragraph is set first fit after them.
+///
+/// For an editor setting a paragraph while it's written: the lines above
+/// the one being typed stay where they are until the paragraph is set
+/// again in full. A kept end that isn't a place the text can break any
+/// more (the text before it changed) sets the paragraph in full.
+#[allow(clippy::too_many_arguments)]
+pub fn set_paragraph_keeping(
+    text: &str,
+    runs: &[Run],
+    style: &Style,
+    line_widths: &[i64],
+    base: u8,
+    levels: &[u8],
+    keep_spaces: bool,
+    break_words: bool,
+    kept: &[usize],
+) -> Paragraph {
     assert!(levels.is_empty() || levels.len() == text.len(), "a level for every byte, or none");
     assert!(!line_widths.is_empty(), "no line widths: every line needs one");
     let mut ends = Vec::with_capacity(runs.len());
@@ -410,17 +435,64 @@ pub fn set_paragraph_bidi(
     // out of sight.
     let limit = if break_words { line_widths.iter().copied().min().unwrap_or(0) } else { 0 };
     let (items, spans, glyphs, parts) = itemize(text, runs, &ends, base, levels, keep_spaces, limit);
-    let breaks = match style.align {
+    let breaks = match kept_breaks(&items, &spans, line_widths, style.align, kept) {
+        Some(breaks) => Ok(breaks),
+        None => match style.align {
         Align::Ragged | Align::Center | Align::End => demerits::ragged(&items, line_widths),
         Align::Justified => match demerits::break_lines(&items, line_widths, &demerits::Params::default()) {
             Err(demerits::Error::Infeasible) => demerits::greedy(&items, line_widths),
             found => found,
+        },
         },
     }
     .expect("itemize always ends the paragraph with a forced break");
     let lines = set_lines(&items, &spans, &glyphs, &parts, &breaks, runs, style, line_widths, base);
     let height = lines.last().map_or(0, |l| l.top + l.height);
     Paragraph { lines, height }
+}
+
+/// The breaks for `kept` lines (see [`set_paragraph_keeping`]), then the
+/// rest of the paragraph first fit. `None` when nothing's kept, or a kept
+/// end is no longer a break.
+fn kept_breaks(
+    items: &[Item],
+    spans: &[Span],
+    line_widths: &[i64],
+    align: Align,
+    kept: &[usize],
+) -> Option<Vec<demerits::Break>> {
+    if kept.is_empty() {
+        return None;
+    }
+    let mut breaks = Vec::with_capacity(kept.len() + 1);
+    let mut from = 0;
+    for &end in kept {
+        // The first place to break at or after `from` that ends there.
+        let at = (from..items.len()).find(|&i| {
+            spans[i].end == end
+                && match items[i] {
+                    Item::Glue { .. } => i > 0 && matches!(items[i - 1], Item::Box { .. }),
+                    Item::Penalty { cost, .. } => cost < INFINITY,
+                    Item::Box { .. } => false,
+                }
+        })?;
+        if at + 1 >= items.len() {
+            return None;
+        }
+        breaks.push(demerits::Break { position: at, ratio: 0.0 });
+        from = at + 1;
+        while from < items.len() && !starts_line(&items[from]) {
+            from += 1;
+        }
+    }
+    let widths = &line_widths[kept.len().min(line_widths.len() - 1)..];
+    let rest = match align {
+        Align::Justified => demerits::greedy(&items[from..], widths),
+        _ => demerits::ragged(&items[from..], widths),
+    }
+    .ok()?;
+    breaks.extend(rest.into_iter().map(|b| demerits::Break { position: b.position + from, ..b }));
+    Some(breaks)
 }
 
 /// A glyph as shaped, before it's placed on a line.
