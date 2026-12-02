@@ -1360,7 +1360,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 [[package]]
 name = "mamre"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6eae795#6eae795dfcee01ca98ebe9cf2eb65ef174021926"
+source = "git+https://github.com/dismalnitch/mamre?rev=5f5180d#5f5180d1a24da07d899e52ab8ce561db468f53f4"
 dependencies = [
  "arrayvec",
 ]
@@ -1368,7 +1368,7 @@ dependencies = [
 [[package]]
 name = "mamre-egg-walker"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6eae795#6eae795dfcee01ca98ebe9cf2eb65ef174021926"
+source = "git+https://github.com/dismalnitch/mamre?rev=5f5180d#5f5180d1a24da07d899e52ab8ce561db468f53f4"
 dependencies = [
  "mamre",
  "serde",
@@ -1378,7 +1378,7 @@ dependencies = [
 [[package]]
 name = "mamre-rope"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6eae795#6eae795dfcee01ca98ebe9cf2eb65ef174021926"
+source = "git+https://github.com/dismalnitch/mamre?rev=5f5180d#5f5180d1a24da07d899e52ab8ce561db468f53f4"
 dependencies = [
  "arrayvec",
  "mamre",
@@ -1389,7 +1389,7 @@ dependencies = [
 [[package]]
 name = "mamre-text"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6eae795#6eae795dfcee01ca98ebe9cf2eb65ef174021926"
+source = "git+https://github.com/dismalnitch/mamre?rev=5f5180d#5f5180d1a24da07d899e52ab8ce561db468f53f4"
 dependencies = [
  "mamre",
  "mamre-egg-walker",

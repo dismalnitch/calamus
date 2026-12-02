@@ -13,8 +13,8 @@ edition = "2024"
 [dependencies]
 calamus-arabic = { path = "arabic", version = "0.1.0" }
 demerits = { git = "https://github.com/Ganderworks/demerits", rev = "d555ac9", version = "0.1.0" }
-mamre-rope = { git = "https://github.com/dismalnitch/mamre", rev = "6eae795", version = "0.1.0" }
-mamre-text = { git = "https://github.com/dismalnitch/mamre", rev = "6eae795", version = "0.1.0" }
+mamre-rope = { git = "https://github.com/dismalnitch/mamre", rev = "5f5180d", version = "0.1.0" }
+mamre-text = { git = "https://github.com/dismalnitch/mamre", rev = "5f5180d", version = "0.1.0" }
 rustybuzz = "0.20.1"
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
@@ -27,3 +27,4 @@ opt-level = 3
 
 [dev-dependencies]
 tiny-skia = "0.11"
+

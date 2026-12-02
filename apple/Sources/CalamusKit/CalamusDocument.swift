@@ -16,12 +16,45 @@ public final class DocumentHandle {
     public private(set) var blocks: [EditBlock] = []
     /// The paragraph the cursor's in, while the view has the keyboard.
     public private(set) var current: Int?
+    /// The objects set as blocks (figures, tables), in the order of the
+    /// text: what the host draws in the room above each one's caption.
+    public private(set) var embeds: [EditEmbed] = []
 
     @ObservationIgnored weak var view: CalamusTextView?
 
     func report(_ blocks: [EditBlock], current: Int?) {
         if blocks != self.blocks { self.blocks = blocks }
         if current != self.current { self.current = current }
+        let embeds = view?.embeds() ?? []
+        if embeds != self.embeds { self.embeds = embeds }
+    }
+
+    // MARK: Objects set as blocks (mamre#54)
+
+    /// Puts a new object (a figure, a table) in as a paragraph of its own
+    /// after the one the cursor's in: `caption` its text, `fields` (an
+    /// `id`, the host's name for it, among them) kept with it. One step.
+    @discardableResult
+    public func insertEmbed(caption: String = "", fields: [String: String]) -> Bool {
+        view?.insertEmbed(caption: caption, fields: fields) ?? false
+    }
+
+    /// Sets one of an object's fields (not its `id`). One step.
+    public func setEmbedField(_ id: String, _ key: String, _ value: String) {
+        view?.setEmbedField(id, key, value)
+    }
+
+    /// Puts `value` in one of an object's lists (a table's rows, say).
+    public func embedListInsert(_ id: String, _ list: String, at index: Int, _ value: String) {
+        view?.embedListInsert(id, list, at: index, value)
+    }
+
+    public func embedListRemove(_ id: String, _ list: String, at index: Int) {
+        view?.embedListRemove(id, list, at: index)
+    }
+
+    public func embedListMove(_ id: String, _ list: String, from: Int, to: Int) {
+        view?.embedListMove(id, list, from: from, to: to)
     }
 
     /// Room for paragraphs the page draws over (an equation, say): each
@@ -144,11 +177,12 @@ public final class DocumentHandle {
 /// The paragraphs as the margin shows them: a run of blank ones (empty, or
 /// only spaces) belongs to the paragraph before it, so it moves and goes
 /// with it and has no caret of its own. Blank ones at the very top are one
-/// section.
+/// section. An object set as a block (a figure, a table) is never blank:
+/// its caption may be empty, but it's there.
 func documentSections(_ blocks: [EditBlock], blank: (EditRange) -> Bool) -> [EditBlock] {
     var out: [EditBlock] = []
     for b in blocks {
-        if blank(b.range), var last = out.popLast() {
+        if b.kind != .embed, blank(b.range), var last = out.popLast() {
             last.range = EditRange(start: last.range.start, end: b.range.end)
             last.height = b.top + b.height - last.top
             out.append(last)

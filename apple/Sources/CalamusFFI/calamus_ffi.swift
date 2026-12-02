@@ -726,6 +726,26 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func deleteBackward() 
     
     /**
+     * Puts `value` in list `list` of object `id` at `index`. One step.
+     */
+    func embedListInsert(id: String, list: String, index: UInt32, value: String)  -> Bool
+    
+    /**
+     * Moves item `from` of list `list` of object `id` to `to`. One step.
+     */
+    func embedListMove(id: String, list: String, from: UInt32, to: UInt32)  -> Bool
+    
+    /**
+     * Takes item `index` out of list `list` of object `id`. One step.
+     */
+    func embedListRemove(id: String, list: String, index: UInt32)  -> Bool
+    
+    /**
+     * Every object shown, in the order of the text.
+     */
+    func embeds()  -> [EditEmbed]
+    
+    /**
      * Ends the step `begin_step` started, or with none, the run of typing
      * open (at a pause, or when the text loses the keyboard).
      */
@@ -765,6 +785,13 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * `set_ink` reads it into a history with no strokes of its own.
      */
     func ink()  -> Data
+    
+    /**
+     * Puts a new object in as a paragraph of its own after the cursor's,
+     * with `caption` as its text and `fields` (an `id` among them). One
+     * step. `false` outside a document, or with no `id`.
+     */
+    func insertEmbed(caption: String, fields: [EditField])  -> Bool
     
     /**
      * Whether the paragraph being written is waiting to be set in full.
@@ -884,6 +911,11 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * change what a paragraph is.
      */
     func setDocument(on: Bool) 
+    
+    /**
+     * Sets field `key` of object `id` (not its `id`). One step.
+     */
+    func setEmbedField(id: String, key: String, value: String)  -> Bool
     
     /**
      * The fonts for bold, italic and both. Any left out is drawn from
@@ -1258,6 +1290,65 @@ open func deleteBackward()  {try! rustCall() {
 }
     
     /**
+     * Puts `value` in list `list` of object `id` at `index`. One step.
+     */
+open func embedListInsert(id: String, list: String, index: UInt32, value: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_embed_list_insert(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(list),
+        FfiConverterUInt32.lower(index),
+        FfiConverterString.lower(value),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Moves item `from` of list `list` of object `id` to `to`. One step.
+     */
+open func embedListMove(id: String, list: String, from: UInt32, to: UInt32) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_embed_list_move(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(list),
+        FfiConverterUInt32.lower(from),
+        FfiConverterUInt32.lower(to),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Takes item `index` out of list `list` of object `id`. One step.
+     */
+open func embedListRemove(id: String, list: String, index: UInt32) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_embed_list_remove(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(list),
+        FfiConverterUInt32.lower(index),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Every object shown, in the order of the text.
+     */
+open func embeds() -> [EditEmbed]  {
+    return try!  FfiConverterSequenceTypeEditEmbed.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_embeds(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Ends the step `begin_step` started, or with none, the run of typing
      * open (at a pause, or when the text loses the keyboard).
      */
@@ -1336,6 +1427,22 @@ open func ink() -> Data  {
         uniffiCallStatus in
     uniffi_calamus_ffi_fn_method_calamuseditor_ink(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Puts a new object in as a paragraph of its own after the cursor's,
+     * with `caption` as its text and `fields` (an `id` among them). One
+     * step. `false` outside a document, or with no `id`.
+     */
+open func insertEmbed(caption: String, fields: [EditField]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_insert_embed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(caption),
+        FfiConverterSequenceTypeEditField.lower(fields),uniffiCallStatus
     )
 })
 }
@@ -1619,6 +1726,21 @@ open func setDocument(on: Bool)  {try! rustCall() {
         FfiConverterBool.lower(on),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Sets field `key` of object `id` (not its `id`). One step.
+     */
+open func setEmbedField(id: String, key: String, value: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_embed_field(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(value),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -2167,6 +2289,129 @@ public func FfiConverterTypeEditBlock_lower(_ value: EditBlock) -> RustBuffer {
 
 
 /**
+ * An object set as a block (a figure, a table): the host's fields and
+ * lists for it, and where its paragraph's break is (UTF-16).
+ */
+public struct EditEmbed: Equatable, Hashable {
+    public var id: String
+    public var start: UInt32
+    public var fields: [EditField]
+    public var lists: [EditList]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, start: UInt32, fields: [EditField], lists: [EditList]) {
+        self.id = id
+        self.start = start
+        self.fields = fields
+        self.lists = lists
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditEmbed: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditEmbed: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditEmbed {
+        return
+            try EditEmbed(
+                id: FfiConverterString.read(from: &buf), 
+                start: FfiConverterUInt32.read(from: &buf), 
+                fields: FfiConverterSequenceTypeEditField.read(from: &buf), 
+                lists: FfiConverterSequenceTypeEditList.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditEmbed, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterSequenceTypeEditField.write(value.fields, into: &buf)
+        FfiConverterSequenceTypeEditList.write(value.lists, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditEmbed_lift(_ buf: RustBuffer) throws -> EditEmbed {
+    return try FfiConverterTypeEditEmbed.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditEmbed_lower(_ value: EditEmbed) -> RustBuffer {
+    return FfiConverterTypeEditEmbed.lower(value)
+}
+
+
+/**
+ * One of an object's fields, or one of its lists.
+ */
+public struct EditField: Equatable, Hashable {
+    public var key: String
+    public var value: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String, value: String) {
+        self.key = key
+        self.value = value
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditField: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditField: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditField {
+        return
+            try EditField(
+                key: FfiConverterString.read(from: &buf), 
+                value: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditField, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditField_lift(_ buf: RustBuffer) throws -> EditField {
+    return try FfiConverterTypeEditField.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditField_lower(_ value: EditField) -> RustBuffer {
+    return FfiConverterTypeEditField.lower(value)
+}
+
+
+/**
  * One line to draw: glyph `i` is `glyph_ids[i]` from font
  * `glyph_fonts[i]` (0 the editor's font, 1 its first fallback, ...), its
  * origin at (`glyph_x[i]`, `baseline + glyph_y[i]`), in points from the
@@ -2305,6 +2550,60 @@ public func FfiConverterTypeEditLine_lift(_ buf: RustBuffer) throws -> EditLine 
 #endif
 public func FfiConverterTypeEditLine_lower(_ value: EditLine) -> RustBuffer {
     return FfiConverterTypeEditLine.lower(value)
+}
+
+
+public struct EditList: Equatable, Hashable {
+    public var key: String
+    public var values: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String, values: [String]) {
+        self.key = key
+        self.values = values
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditList: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditList {
+        return
+            try EditList(
+                key: FfiConverterString.read(from: &buf), 
+                values: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditList, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterSequenceString.write(value.values, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditList_lift(_ buf: RustBuffer) throws -> EditList {
+    return try FfiConverterTypeEditList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditList_lower(_ value: EditList) -> RustBuffer {
+    return FfiConverterTypeEditList.lower(value)
 }
 
 
@@ -3106,6 +3405,11 @@ public enum EditKind: Equatable, Hashable {
     case code
     case equation
     /**
+     * An object set as a block (a figure, a table): the host draws it in
+     * the room above the paragraph's text, which is its caption.
+     */
+    case embed
+    /**
      * One a newer version made, kept as it is.
      */
     case other(mark: UInt8
@@ -3142,7 +3446,9 @@ public struct FfiConverterTypeEditKind: FfiConverterRustBuffer {
         
         case 5: return .equation
         
-        case 6: return .other(mark: try FfiConverterUInt8.read(from: &buf)
+        case 6: return .embed
+        
+        case 7: return .other(mark: try FfiConverterUInt8.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -3174,8 +3480,12 @@ public struct FfiConverterTypeEditKind: FfiConverterRustBuffer {
             writeInt(&buf, Int32(5))
         
         
-        case let .other(mark):
+        case .embed:
             writeInt(&buf, Int32(6))
+        
+        
+        case let .other(mark):
+            writeInt(&buf, Int32(7))
             FfiConverterUInt8.write(mark, into: &buf)
             
         }
@@ -3980,6 +4290,31 @@ fileprivate struct FfiConverterSequenceDouble: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEditorFont: FfiConverterRustBuffer {
     typealias SwiftType = [EditorFont]
 
@@ -4030,6 +4365,56 @@ fileprivate struct FfiConverterSequenceTypeEditBlock: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeEditEmbed: FfiConverterRustBuffer {
+    typealias SwiftType = [EditEmbed]
+
+    public static func write(_ value: [EditEmbed], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditEmbed.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditEmbed] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditEmbed]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditEmbed.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEditField: FfiConverterRustBuffer {
+    typealias SwiftType = [EditField]
+
+    public static func write(_ value: [EditField], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditField.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditField] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditField]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditField.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEditLine: FfiConverterRustBuffer {
     typealias SwiftType = [EditLine]
 
@@ -4047,6 +4432,31 @@ fileprivate struct FfiConverterSequenceTypeEditLine: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeEditLine.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEditList: FfiConverterRustBuffer {
+    typealias SwiftType = [EditList]
+
+    public static func write(_ value: [EditList], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditList.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditList] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditList]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditList.read(from: &buf))
         }
         return seq
     }
@@ -4242,6 +4652,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_delete_backward() != 14495) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_embed_list_insert() != 27259) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_embed_list_move() != 30205) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_embed_list_remove() != 61874) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_embeds() != 59860) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_end_step() != 12361) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4258,6 +4680,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_ink() != 18869) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_insert_embed() != 58719) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_is_holding() != 51171) {
@@ -4321,6 +4746,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_document() != 8941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_embed_field() != 26403) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_faces() != 50459) {

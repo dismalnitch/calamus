@@ -764,15 +764,18 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// Told the paragraphs as set, and which the cursor's in, whenever
     /// either changes.
     var onBlocksChange: (([EditBlock], Int?) -> Void)?
-    private var reported: ([EditBlock], Int?) = ([], nil)
+    private var reported: ([EditBlock], Int?, [EditEmbed]) = ([], nil, [])
 
     private func reportBlocks() {
         guard isDocument, let editor else { return }
         let blocks = documentSections(editor.blocks()) { editor.textIn(range: $0).allSatisfy(\.isWhitespace) }
         let at = editor.selection().start
         let current = isFirstResponder ? blocks.firstIndex { $0.range.start <= at && at <= $0.range.end } : nil
-        guard blocks != reported.0 || current != reported.1 else { return }
-        reported = (blocks, current)
+        // An object's inside can change with no paragraph changing (a
+        // table's new row): that's news too.
+        let embeds = editor.embeds()
+        guard blocks != reported.0 || current != reported.1 || embeds != reported.2 else { return }
+        reported = (blocks, current, embeds)
         // Not during a view update: this lands in SwiftUI state.
         DispatchQueue.main.async { [weak self] in self?.onBlocksChange?(blocks, current) }
     }
@@ -823,6 +826,40 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 editor.replace(range: EditRange(start: start, end: block.range.end), text: "")
             }
         }
+    }
+
+    // MARK: Objects set as blocks (mamre#54)
+
+    /// Every object shown, in the order of the text.
+    func embeds() -> [EditEmbed] {
+        editor?.embeds() ?? []
+    }
+
+    /// A new object as a paragraph after the cursor's: `caption` its text,
+    /// `fields` (an `id` among them) pinned to its break.
+    @discardableResult
+    func insertEmbed(caption: String, fields: [String: String]) -> Bool {
+        var done = false
+        changeDocument { editor in
+            done = editor.insertEmbed(caption: caption, fields: fields.map { EditField(key: $0.key, value: $0.value) })
+        }
+        return done
+    }
+
+    func setEmbedField(_ id: String, _ key: String, _ value: String) {
+        changeDocument { _ = $0.setEmbedField(id: id, key: key, value: value) }
+    }
+
+    func embedListInsert(_ id: String, _ list: String, at index: Int, _ value: String) {
+        changeDocument { _ = $0.embedListInsert(id: id, list: list, index: UInt32(index), value: value) }
+    }
+
+    func embedListRemove(_ id: String, _ list: String, at index: Int) {
+        changeDocument { _ = $0.embedListRemove(id: id, list: list, index: UInt32(index)) }
+    }
+
+    func embedListMove(_ id: String, _ list: String, from: Int, to: Int) {
+        changeDocument { _ = $0.embedListMove(id: id, list: list, from: UInt32(from), to: UInt32(to)) }
     }
 
     /// A new paragraph after the one the cursor's in.
