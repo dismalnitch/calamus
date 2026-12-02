@@ -282,6 +282,30 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     var align: EditAlign = .start {
         didSet { if align != oldValue { change { $0.setAlign(align: align) } } }
     }
+    /// How each kind of paragraph is set (a document's).
+    var preset: EditPreset = .plain {
+        didSet { if preset != oldValue { change { $0.setPreset(preset: preset) } } }
+    }
+    /// When the paragraph being written is set again in full. Whatever's
+    /// chosen, a pause in typing sets it in full too.
+    var retypeset: EditRetypeset = .everyKey {
+        didSet { if retypeset != oldValue { change { $0.setRetypeset(retypeset: retypeset) } } }
+    }
+    /// Whether the paragraph being written is waiting to be set in full,
+    /// and the pause that will set it.
+    private var holding = false
+    private var pause: Timer?
+    static let retypesetPause: TimeInterval = 1.5
+
+    private func waitForPause() {
+        holding = editor?.isHolding() ?? false
+        pause?.invalidate()
+        pause = nil
+        guard holding else { return }
+        pause = Timer.scheduledTimer(withTimeInterval: Self.retypesetPause, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.change { $0.retypesetNow() } }
+        }
+    }
     /// The text changed here (typing, deleting, composing).
     var onTextChange: ((String) -> Void)?
     /// And with it the editor's history, to keep beside the text.
@@ -998,6 +1022,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         editor?.setWidth(width: Double(bounds.width))
         inkLayer.fit(bounds, scale: traitCollection.displayScale)
         reload()
+        // Set at its own width, the paragraphs may sit somewhere else.
+        reportBlocks()
     }
 
     /// Ink can start in the margin beside the text (a bar beside some
@@ -1220,6 +1246,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     /// Tell the system the selection moved, so it redraws the cursor.
     private func selectionChanged() {
+        // The cursor left a paragraph that was waiting: it's set in full.
+        if holding, editor?.isHolding() == false { reload() }
         reportBlocks()
         sideChanged()
         guard let display = selectionDisplay else { return }
@@ -1235,6 +1263,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     private func reload() {
         let before = (lines.last.map { $0.top + $0.height }, inkBottom)
         lines = editor?.lines() ?? []
+        waitForPause()
         strokes = editor?.strokes() ?? []
         inkLayer.strokes = strokes
         if before != (lines.last.map({ $0.top + $0.height }), inkBottom) { invalidateIntrinsicContentSize() }
@@ -1677,12 +1706,17 @@ public struct CalamusField: UIViewRepresentable {
     var handle: DocumentHandle?
     /// How the lines sit across the width, the whole text's.
     var align: EditAlign = .start
+    /// How each kind of paragraph is set, and when the one being written
+    /// is set again in full.
+    var preset: EditPreset = .plain
+    var retypeset: EditRetypeset = .everyKey
 
     public init(
         text: Binding<String>, editing: Binding<Bool>, focus: Binding<Bool>, placeholder: String = "",
         history: (() -> Data?)? = nil, writer: String = "calamus", onHistory: ((Data) -> Void)? = nil,
         caret: Int? = nil, onReturn: ((_ head: String, _ tail: String) -> Void)? = nil, onJoin: (() -> Bool)? = nil,
         document: Bool = false, kinds: [EditKind] = [], handle: DocumentHandle? = nil, align: EditAlign = .start,
+        preset: EditPreset = .plain, retypeset: EditRetypeset = .everyKey,
         ink: (() -> Data?)? = nil, onInk: ((Data) -> Void)? = nil, typeface: CalamusTypeface = CalamusTypeface()
     ) {
         _text = text
@@ -1702,6 +1736,8 @@ public struct CalamusField: UIViewRepresentable {
         self.kinds = kinds
         self.handle = handle
         self.align = align
+        self.preset = preset
+        self.retypeset = retypeset
     }
 
     // The view is handed over as a plain UIView, so CalamusTextView (and the
@@ -1718,6 +1754,8 @@ public struct CalamusField: UIViewRepresentable {
         guard let view = view as? CalamusTextView else { return }
         view.placeholder = placeholder
         view.align = align
+        view.preset = preset
+        view.retypeset = retypeset
         view.onTextChange = { text = $0 }
         view.onHistoryChange = onHistory
         view.onInkChange = onInk

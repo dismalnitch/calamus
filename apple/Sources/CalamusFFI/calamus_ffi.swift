@@ -767,6 +767,11 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func ink()  -> Data
     
     /**
+     * Whether the paragraph being written is waiting to be set in full.
+     */
+    func isHolding()  -> Bool
+    
+    /**
      * The rectangles of the stretch that typing is being kept in, to
      * show the writer: the one the cursor's in, while they hold its side
      * or the cursor stays put. English typed into Hebrew this way is in
@@ -842,6 +847,11 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      */
     func replace(range: EditRange, text: String) 
     
+    /**
+     * Set the paragraph being written in full now (after a pause).
+     */
+    func retypesetNow() 
+    
     func selection()  -> EditRange
     
     /**
@@ -892,6 +902,17 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * `selected` (within `text`) is selected.
      */
     func setMarkedText(text: String, selected: EditRange) 
+    
+    /**
+     * How each kind of paragraph is set. The host keeps it.
+     */
+    func setPreset(preset: EditPreset) 
+    
+    /**
+     * When the paragraph being written is set again in full. The host
+     * keeps it.
+     */
+    func setRetypeset(retypeset: EditRetypeset) 
     
     /**
      * Select `range`, widened to whole grapheme clusters. The cursor is
@@ -1297,6 +1318,18 @@ open func ink() -> Data  {
 }
     
     /**
+     * Whether the paragraph being written is waiting to be set in full.
+     */
+open func isHolding() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_is_holding(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The rectangles of the stretch that typing is being kept in, to
      * show the writer: the one the cursor's in, while they hold its side
      * or the cursor stays put. English typed into Hebrew this way is in
@@ -1477,6 +1510,17 @@ open func replace(range: EditRange, text: String)  {try! rustCall() {
 }
 }
     
+    /**
+     * Set the paragraph being written in full now (after a pause).
+     */
+open func retypesetNow()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_retypeset_now(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
 open func selection() -> EditRange  {
     return try!  FfiConverterTypeEditRange_lift(try! rustCall() {
         uniffiCallStatus in
@@ -1591,6 +1635,31 @@ open func setMarkedText(text: String, selected: EditRange)  {try! rustCall() {
             self.uniffiCloneHandle(),
         FfiConverterString.lower(text),
         FfiConverterTypeEditRange_lower(selected),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * How each kind of paragraph is set. The host keeps it.
+     */
+open func setPreset(preset: EditPreset)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_preset(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeEditPreset_lower(preset),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * When the paragraph being written is set again in full. The host
+     * keeps it.
+     */
+open func setRetypeset(retypeset: EditRetypeset)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_retypeset(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeEditRetypeset_lower(retypeset),uniffiCallStatus
     )
 }
 }
@@ -2946,6 +3015,167 @@ public func FfiConverterTypeEditKind_lower(_ value: EditKind) -> RustBuffer {
 
 
 /**
+ * How a document's paragraphs are set, kind by kind.
+ */
+
+public enum EditPreset: Equatable, Hashable {
+    
+    /**
+     * Every paragraph in the text's alignment; headings larger.
+     */
+    case plain
+    /**
+     * A scholarly monograph's page, after Brill's: prose justified with
+     * its first lines indented, headings centred or set apart,
+     * quotations inset.
+     */
+    case brill
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EditPreset: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditPreset: FfiConverterRustBuffer {
+    typealias SwiftType = EditPreset
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditPreset {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .plain
+        
+        case 2: return .brill
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EditPreset, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .plain:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .brill:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditPreset_lift(_ buf: RustBuffer) throws -> EditPreset {
+    return try FfiConverterTypeEditPreset.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditPreset_lower(_ value: EditPreset) -> RustBuffer {
+    return FfiConverterTypeEditPreset.lower(value)
+}
+
+
+
+/**
+ * When the paragraph being written is set again in full. Until then the
+ * lines above the one being typed stay where they are.
+ */
+
+public enum EditRetypeset: Equatable, Hashable {
+    
+    case everyKey
+    case word
+    case sentence
+    case line
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EditRetypeset: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditRetypeset: FfiConverterRustBuffer {
+    typealias SwiftType = EditRetypeset
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditRetypeset {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .everyKey
+        
+        case 2: return .word
+        
+        case 3: return .sentence
+        
+        case 4: return .line
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EditRetypeset, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .everyKey:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .word:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sentence:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .line:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditRetypeset_lift(_ buf: RustBuffer) throws -> EditRetypeset {
+    return try FfiConverterTypeEditRetypeset.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditRetypeset_lower(_ value: EditRetypeset) -> RustBuffer {
+    return FfiConverterTypeEditRetypeset.lower(value)
+}
+
+
+
+/**
  * Something text is made of that the cursor can move by or a tap can
  * select, as Calamus finds them.
  */
@@ -3661,6 +3891,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_ink() != 18869) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_is_holding() != 51171) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_kept_in_rects() != 3271) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3700,6 +3933,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_replace() != 31866) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_retypeset_now() != 52922) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_selection() != 24457) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3725,6 +3961,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_marked_text() != 7056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_preset() != 65204) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_retypeset() != 55069) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_selection() != 4762) {

@@ -232,6 +232,47 @@ impl From<EditAlign> for calamus::layout::Align {
     }
 }
 
+/// How a document's paragraphs are set, kind by kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum EditPreset {
+    /// Every paragraph in the text's alignment; headings larger.
+    Plain,
+    /// A scholarly monograph's page, after Brill's: prose justified with
+    /// its first lines indented, headings centred or set apart,
+    /// quotations inset.
+    Brill,
+}
+
+impl From<EditPreset> for calamus::editor::Preset {
+    fn from(p: EditPreset) -> Self {
+        match p {
+            EditPreset::Plain => Self::Plain,
+            EditPreset::Brill => Self::Brill,
+        }
+    }
+}
+
+/// When the paragraph being written is set again in full. Until then the
+/// lines above the one being typed stay where they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum EditRetypeset {
+    EveryKey,
+    Word,
+    Sentence,
+    Line,
+}
+
+impl From<EditRetypeset> for calamus::editor::Retypeset {
+    fn from(r: EditRetypeset) -> Self {
+        match r {
+            EditRetypeset::EveryKey => Self::EveryKey,
+            EditRetypeset::Word => Self::Word,
+            EditRetypeset::Sentence => Self::Sentence,
+            EditRetypeset::Line => Self::Line,
+        }
+    }
+}
+
 /// A paragraph of a document as set: what it is and where on the page.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct EditBlock {
@@ -768,6 +809,27 @@ impl CalamusEditor {
 
     pub fn align(&self) -> EditAlign {
         self.editor().align().into()
+    }
+
+    /// How each kind of paragraph is set. The host keeps it.
+    pub fn set_preset(&self, preset: EditPreset) {
+        self.editor().set_preset(preset.into());
+    }
+
+    /// When the paragraph being written is set again in full. The host
+    /// keeps it.
+    pub fn set_retypeset(&self, retypeset: EditRetypeset) {
+        self.editor().set_retypeset(retypeset.into());
+    }
+
+    /// Whether the paragraph being written is waiting to be set in full.
+    pub fn is_holding(&self) -> bool {
+        self.editor().is_holding()
+    }
+
+    /// Set the paragraph being written in full now (after a pause).
+    pub fn retypeset_now(&self) {
+        self.editor().retypeset_now();
     }
 
     // Ink: marks on the text

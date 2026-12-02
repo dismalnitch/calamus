@@ -23,8 +23,8 @@ enum CalamusFonts {
     /// The fonts for a typeface: its own first, if it has one that loads,
     /// then the bundled ones, to fall back to for what it lacks.
     static func load(_ typeface: CalamusTypeface) -> [(shaping: EditorFont, descriptor: CTFontDescriptor)] {
-        guard let data = typeface.data, let own = font(data) else { return loaded }
-        return [own] + loaded
+        let own = typeface.data.flatMap(font).map { [$0] } ?? []
+        return own + typeface.fallbacks.compactMap(font) + loaded
     }
 
     private static func font(_ data: Data) -> (shaping: EditorFont, descriptor: CTFontDescriptor)? {
@@ -40,11 +40,15 @@ enum CalamusFonts {
 /// Calamus's own.
 public struct CalamusTypeface: Equatable, Sendable {
     public var data: Data?
+    /// Fonts to try, in order, for what `data`'s lacks, before Calamus's
+    /// own (a serif Hebrew beside a serif Latin, say).
+    public var fallbacks: [Data]
     /// The type size, in points.
     public var size: CGFloat
 
-    public init(data: Data? = nil, size: CGFloat = 17) {
+    public init(data: Data? = nil, fallbacks: [Data] = [], size: CGFloat = 17) {
         self.data = data
+        self.fallbacks = fallbacks
         self.size = max(6, size)
     }
 
