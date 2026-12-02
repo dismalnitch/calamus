@@ -1,0 +1,24 @@
+[package]
+name = "calamus-math"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Equations for Calamus: set by Typst (unmodified, embedded), drawn as shapes, with TeX in and out"
+
+
+[dependencies]
+typst = "0.15.1"
+typst-library = "0.15.1"
+typst-syntax = "0.15.1"
+ttf-parser = "0.25"
+typst-layout = "0.15.1"
+# MiTeX parses TeX; its converter is vendored (src/tex/mitex.rs).
+mitex-parser = "0.2.4"
+rowan = "0.15.15"
+# The command specification MiTeX converts by: generated from the scope we
+# bundle (packages/mitex), by the test `mitex_spec_is_current`.
+mitex-spec = "0.2.4"
+
+[dev-dependencies]
+tiny-skia = "0.11"
+serde_json = "1"

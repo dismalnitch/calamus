@@ -1,0 +1,9 @@
+# The scope MiTeX's converted TeX is evaluated in (mitex-rs/mitex, tag
+# 0.2.7, packages/mitex/specs), bundled as `@calamus/mitex:0.2.7`. Only its
+# specs: not its WASM converter, which runs in Rust here (the mitex crate).
+[package]
+name = "mitex"
+version = "0.2.7"
+entrypoint = "specs/mod.typ"
+license = "Apache-2.0"
+description = "MiTeX's Typst scope for converted LaTeX"

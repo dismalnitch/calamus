@@ -1,0 +1,51 @@
+# calamus-math
+
+Equations for Calamus, set by [Typst](https://typst.app) 0.15 (upstream,
+unmodified, embedded) and handed back as paths a platform draws with its
+own primitives: glyphs outlined from the font, rules and radicals as
+strokes and fills. The same drawing on every platform.
+
+- **World** (`src/world.rs`): Typst's standard library, our math fonts,
+  the packages we bundle. No files, no downloads: an import of anything
+  else fails.
+- **Drawing** (`src/draw.rs`): a set page as `Shape`s of `Segment`s, in
+  points from the top-left, y down, with the first baseline.
+- **TeX in** (`src/tex/`): LaTeX math to Typst's by MiTeX, set in MiTeX's
+  scope (bundled as `@calamus/mitex`).
+
+Size and speed of embedding Typst: Ganderworks/postillae#108.
+
+## Fonts (`fonts/`)
+
+| Font | Licence |
+|---|---|
+| New Computer Modern Math (Regular), from typst-assets 0.15.1 | GUST Font License (LPPL 1.3c): `NewCMMath-GUST-FONT-LICENSE.txt` |
+| STIX Two Math 2.13, from CTAN (`fonts/stix2-otf`) | SIL OFL 1.1: `STIXTwoMath-OFL.txt` |
+
+Both are bundled while we choose one; the other goes once we have.
+
+## Packages (`packages/`)
+
+| Package | From | Licence |
+|---|---|---|
+| `@calamus/mitex:0.2.7` | mitex-rs/mitex tag 0.2.7, `packages/mitex/specs` only (not its WASM) | Apache-2.0 |
+
+`packages/mitex/spec.rkyv` is MiTeX's command spec, generated from that
+scope by our own Typst; the test `mitex_spec_is_current` checks it and
+writes it with `CALAMUS_WRITE_SPEC=1`.
+
+## MiTeX's converter
+
+`src/tex/mitex.rs` is MiTeX's converter from the `mitex` 0.2.4 crate,
+vendored to fix one line: upstream writes Typst with its own prebuilt spec
+(2024, with symbol names Typst 0.15 dropped) whatever spec it's given.
+
+## Trying it
+
+```sh
+cargo run -p calamus-math --example render -- out.png 'sqrt(x^2 + y^2)' [--stix] [--size 24]
+cargo run -p calamus-math --example render -- out.png '\frac{a}{b}' --tex
+```
+
+Known gaps: an `aligned` nested inside a line sits high (MiTeX's scope
+sets it as a raised block); an equation that's all one `aligned` is right.

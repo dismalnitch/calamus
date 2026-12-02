@@ -1,0 +1,137 @@
+//! calamus-math
+//!
+//! Equations for Calamus. Typst sets them (upstream Typst, unmodified,
+//! embedded: see Ganderworks/postillae#108 for its size and speed), in a
+//! world of our own that holds only our math fonts and the packages we
+//! bundle, with no files and no downloads. What Typst sets comes back as a
+//! [`Drawing`]: filled and stroked paths in points, glyphs already outlined,
+//! so a platform draws it with its own path primitives and nothing else,
+//! the same on every platform.
+//!
+//! An equation is written in Typst's math syntax ([`set`]); TeX comes in
+//! through [`tex`] and goes back out the same way.
+
+mod draw;
+mod packages;
+pub mod tex;
+mod world;
+
+pub use draw::{Drawing, Paint, Segment, Shape, Stroke};
+pub use packages::bundled;
+pub use world::MathFont;
+
+use typst::diag::SourceDiagnostic;
+use typst_layout::PagedDocument;
+
+/// How an equation is set: on its own (displayed, as a block), or in a
+/// line of text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Style {
+    #[default]
+    Display,
+    Inline,
+}
+
+/// What to set an equation with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    pub font: MathFont,
+    /// The text size, in points.
+    pub size: f64,
+    pub style: Style,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { font: MathFont::default(), size: 12.0, style: Style::default() }
+    }
+}
+
+/// Why an equation couldn't be set: Typst's message, and the stretch of
+/// the equation it's about (byte offsets into the equation), where it
+/// can say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub message: String,
+    pub range: Option<std::ops::Range<usize>>,
+}
+
+/// An equation's source: Typst's math syntax, or LaTeX's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Equation<'a> {
+    Typst(&'a str),
+    Tex(&'a str),
+}
+
+/// Sets `math`, an equation in Typst's math syntax (what goes between the
+/// dollar signs).
+pub fn set(math: &str, options: Options) -> Result<Drawing, Vec<Problem>> {
+    set_equation(Equation::Typst(math), options)
+}
+
+/// Sets `tex`, LaTeX math (what goes between the dollar signs), by way of
+/// Typst ([`tex::to_typst`]).
+pub fn set_tex(tex: &str, options: Options) -> Result<Drawing, Vec<Problem>> {
+    set_equation(Equation::Tex(tex), options)
+}
+
+/// Sets an equation. Problems' ranges are into Typst source only; TeX's
+/// problems come back without one.
+pub fn set_equation(equation: Equation, options: Options) -> Result<Drawing, Vec<Problem>> {
+    let prelude = prelude(options);
+    let (open, close) = match options.style {
+        // The newline before the closing dollar ends a line comment the
+        // equation might end with.
+        Style::Display => ("$ ", "\n $"),
+        Style::Inline => ("$", "\n$"),
+    };
+    let (text, start, len) = match equation {
+        Equation::Typst(math) => (format!("{prelude}{open}{math}{close}"), prelude.len() + open.len(), math.len()),
+        Equation::Tex(tex) => {
+            let math = tex::to_typst(tex).map_err(|message| vec![Problem { message, range: None }])?;
+            let text = format!(
+                "{prelude}{}{open}#eval({}, mode: \"math\", scope: scope){close}",
+                tex::SCOPE,
+                tex::literal(&math)
+            );
+            (text, usize::MAX, 0)
+        }
+    };
+    let world = world::MathWorld::new(text);
+    let document = typst::compile::<PagedDocument>(&world)
+        .output
+        .map_err(|errors| problems(&world, &errors, start, len))?;
+    let page = document
+        .pages()
+        .first()
+        .ok_or_else(|| vec![Problem { message: "nothing was set".into(), range: None }])?;
+    Ok(draw::drawing(&page.frame))
+}
+
+/// What comes before an equation: a page exactly its size, in our font.
+fn prelude(options: Options) -> String {
+    let family = options.font.family();
+    let size = options.size;
+    format!(
+        "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
+         #set text(font: \"{family}\", size: {size}pt, top-edge: \"bounds\", bottom-edge: \"bounds\", fallback: false)\n\
+         #show math.equation: set text(font: \"{family}\")\n"
+    )
+}
+
+fn problems(world: &world::MathWorld, errors: &[SourceDiagnostic], start: usize, len: usize) -> Vec<Problem> {
+    use typst::WorldExt;
+    errors
+        .iter()
+        .map(|e| {
+            let range = world
+                .range(e.span)
+                .filter(|r| start != usize::MAX && r.start >= start && r.start <= start + len)
+                .map(|r| r.start - start..(r.end.saturating_sub(start)).min(len));
+            Problem { message: e.message.to_string(), range }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
