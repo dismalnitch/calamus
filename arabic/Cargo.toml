@@ -1,0 +1,11 @@
+[package]
+name = "calamus-arabic"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Where a tatweel may go and how good each place is (Khaled Hosny's rules,
+# from aliftype). Its library is named `kashida`.
+raqim-kashida = "0.3.1"
+# The same grapheme clusters raqim-kashida counts its points in.
+icu_segmenter = { version = "2.2", features = ["compiled_data"] }
