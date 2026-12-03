@@ -978,6 +978,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func setMarkedText(text: String, selected: EditRange) 
     
     /**
+     * Whether Markdown's markers (`**`, `[`, `](url)`) take no room: for
+     * print, where they aren't drawn and the words they mark close up.
+     */
+    func setMarkersHidden(hidden: Bool) 
+    
+    /**
      * How each kind of paragraph is set. The host keeps it.
      */
     func setPreset(preset: EditPreset) 
@@ -1907,6 +1913,19 @@ open func setMarkedText(text: String, selected: EditRange)  {try! rustCall() {
             self.uniffiCloneHandle(),
         FfiConverterString.lower(text),
         FfiConverterTypeEditRange_lower(selected),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Whether Markdown's markers (`**`, `[`, `](url)`) take no room: for
+     * print, where they aren't drawn and the words they mark close up.
+     */
+open func setMarkersHidden(hidden: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_markers_hidden(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(hidden),uniffiCallStatus
     )
 }
 }
@@ -3176,6 +3195,257 @@ public func FfiConverterTypeInkStroke_lower(_ value: InkStroke) -> RustBuffer {
 
 
 /**
+ * An equation set: its size and first baseline, in points, and its
+ * shapes; or, if it couldn't be set, why.
+ */
+public struct MathDrawing: Equatable, Hashable {
+    public var width: Double
+    public var height: Double
+    public var baseline: Double
+    public var shapes: [MathShape]
+    public var problems: [MathProblem]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(width: Double, height: Double, baseline: Double, shapes: [MathShape], problems: [MathProblem]) {
+        self.width = width
+        self.height = height
+        self.baseline = baseline
+        self.shapes = shapes
+        self.problems = problems
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MathDrawing: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathDrawing: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathDrawing {
+        return
+            try MathDrawing(
+                width: FfiConverterDouble.read(from: &buf), 
+                height: FfiConverterDouble.read(from: &buf), 
+                baseline: FfiConverterDouble.read(from: &buf), 
+                shapes: FfiConverterSequenceTypeMathShape.read(from: &buf), 
+                problems: FfiConverterSequenceTypeMathProblem.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MathDrawing, into buf: inout [UInt8]) {
+        FfiConverterDouble.write(value.width, into: &buf)
+        FfiConverterDouble.write(value.height, into: &buf)
+        FfiConverterDouble.write(value.baseline, into: &buf)
+        FfiConverterSequenceTypeMathShape.write(value.shapes, into: &buf)
+        FfiConverterSequenceTypeMathProblem.write(value.problems, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathDrawing_lift(_ buf: RustBuffer) throws -> MathDrawing {
+    return try FfiConverterTypeMathDrawing.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathDrawing_lower(_ value: MathDrawing) -> RustBuffer {
+    return FfiConverterTypeMathDrawing.lower(value)
+}
+
+
+/**
+ * Something wrong in an equation: Typst's (or MiTeX's) message, and the
+ * stretch of the source it's about, in UTF-16, where it can say.
+ */
+public struct MathProblem: Equatable, Hashable {
+    public var message: String
+    public var start: UInt32?
+    public var end: UInt32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(message: String, start: UInt32?, end: UInt32?) {
+        self.message = message
+        self.start = start
+        self.end = end
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MathProblem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathProblem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathProblem {
+        return
+            try MathProblem(
+                message: FfiConverterString.read(from: &buf), 
+                start: FfiConverterOptionUInt32.read(from: &buf), 
+                end: FfiConverterOptionUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MathProblem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.message, into: &buf)
+        FfiConverterOptionUInt32.write(value.start, into: &buf)
+        FfiConverterOptionUInt32.write(value.end, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathProblem_lift(_ buf: RustBuffer) throws -> MathProblem {
+    return try FfiConverterTypeMathProblem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathProblem_lower(_ value: MathProblem) -> RustBuffer {
+    return FfiConverterTypeMathProblem.lower(value)
+}
+
+
+/**
+ * One path, filled, stroked or both.
+ */
+public struct MathShape: Equatable, Hashable {
+    public var path: [MathSegment]
+    public var fill: MathPaint?
+    public var stroke: MathStroke?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: [MathSegment], fill: MathPaint?, stroke: MathStroke?) {
+        self.path = path
+        self.fill = fill
+        self.stroke = stroke
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MathShape: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathShape: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathShape {
+        return
+            try MathShape(
+                path: FfiConverterSequenceTypeMathSegment.read(from: &buf), 
+                fill: FfiConverterOptionTypeMathPaint.read(from: &buf), 
+                stroke: FfiConverterOptionTypeMathStroke.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MathShape, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMathSegment.write(value.path, into: &buf)
+        FfiConverterOptionTypeMathPaint.write(value.fill, into: &buf)
+        FfiConverterOptionTypeMathStroke.write(value.stroke, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathShape_lift(_ buf: RustBuffer) throws -> MathShape {
+    return try FfiConverterTypeMathShape.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathShape_lower(_ value: MathShape) -> RustBuffer {
+    return FfiConverterTypeMathShape.lower(value)
+}
+
+
+public struct MathStroke: Equatable, Hashable {
+    public var paint: MathPaint
+    public var width: Double
+    public var round: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(paint: MathPaint, width: Double, round: Bool) {
+        self.paint = paint
+        self.width = width
+        self.round = round
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MathStroke: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathStroke: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathStroke {
+        return
+            try MathStroke(
+                paint: FfiConverterTypeMathPaint.read(from: &buf), 
+                width: FfiConverterDouble.read(from: &buf), 
+                round: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MathStroke, into buf: inout [UInt8]) {
+        FfiConverterTypeMathPaint.write(value.paint, into: &buf)
+        FfiConverterDouble.write(value.width, into: &buf)
+        FfiConverterBool.write(value.round, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathStroke_lift(_ buf: RustBuffer) throws -> MathStroke {
+    return try FfiConverterTypeMathStroke.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathStroke_lower(_ value: MathStroke) -> RustBuffer {
+    return FfiConverterTypeMathStroke.lower(value)
+}
+
+
+/**
  * What can go wrong across the bridge.
  */
 public 
@@ -3626,6 +3896,14 @@ public enum EditMark: Equatable, Hashable {
      * `[text](url)`: ⌘K.
      */
     case link
+    /**
+     * `^superscript^`.
+     */
+    case superscript
+    /**
+     * `~subscript~`.
+     */
+    case `subscript`
 
 
 
@@ -3653,6 +3931,10 @@ public struct FfiConverterTypeEditMark: FfiConverterRustBuffer {
         
         case 3: return .link
         
+        case 4: return .superscript
+        
+        case 5: return .`subscript`
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -3671,6 +3953,14 @@ public struct FfiConverterTypeEditMark: FfiConverterRustBuffer {
         
         case .link:
             writeInt(&buf, Int32(3))
+        
+        
+        case .superscript:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .`subscript`:
+            writeInt(&buf, Int32(5))
         
         }
     }
@@ -4118,6 +4408,337 @@ public func FfiConverterTypeInkShape_lower(_ value: InkShape) -> RustBuffer {
 }
 
 
+
+/**
+ * The face an equation is set in.
+ */
+
+public enum MathFace: Equatable, Hashable {
+    
+    /**
+     * New Computer Modern Math: Computer Modern, as TeX sets it.
+     */
+    case newComputerModern
+    /**
+     * STIX Two Math: Times-like, as scientific publishers set it.
+     */
+    case stixTwo
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MathFace: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathFace: FfiConverterRustBuffer {
+    typealias SwiftType = MathFace
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathFace {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .newComputerModern
+        
+        case 2: return .stixTwo
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MathFace, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .newComputerModern:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .stixTwo:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathFace_lift(_ buf: RustBuffer) throws -> MathFace {
+    return try FfiConverterTypeMathFace.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathFace_lower(_ value: MathFace) -> RustBuffer {
+    return FfiConverterTypeMathFace.lower(value)
+}
+
+
+
+/**
+ * What a shape is drawn in: the text's colour, or the equation's own.
+ */
+
+public enum MathPaint: Equatable, Hashable {
+    
+    case text
+    case color(r: UInt8, g: UInt8, b: UInt8, a: UInt8
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MathPaint: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathPaint: FfiConverterRustBuffer {
+    typealias SwiftType = MathPaint
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathPaint {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .text
+        
+        case 2: return .color(r: try FfiConverterUInt8.read(from: &buf), g: try FfiConverterUInt8.read(from: &buf), b: try FfiConverterUInt8.read(from: &buf), a: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MathPaint, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .text:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .color(r,g,b,a):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt8.write(r, into: &buf)
+            FfiConverterUInt8.write(g, into: &buf)
+            FfiConverterUInt8.write(b, into: &buf)
+            FfiConverterUInt8.write(a, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathPaint_lift(_ buf: RustBuffer) throws -> MathPaint {
+    return try FfiConverterTypeMathPaint.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathPaint_lower(_ value: MathPaint) -> RustBuffer {
+    return FfiConverterTypeMathPaint.lower(value)
+}
+
+
+
+/**
+ * A step along a path, in points from the drawing's top-left, y down.
+ */
+
+public enum MathSegment: Equatable, Hashable {
+    
+    case move(x: Double, y: Double
+    )
+    case line(x: Double, y: Double
+    )
+    case quad(x1: Double, y1: Double, x: Double, y: Double
+    )
+    case cubic(x1: Double, y1: Double, x2: Double, y2: Double, x: Double, y: Double
+    )
+    case close
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MathSegment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathSegment: FfiConverterRustBuffer {
+    typealias SwiftType = MathSegment
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathSegment {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .move(x: try FfiConverterDouble.read(from: &buf), y: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 2: return .line(x: try FfiConverterDouble.read(from: &buf), y: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 3: return .quad(x1: try FfiConverterDouble.read(from: &buf), y1: try FfiConverterDouble.read(from: &buf), x: try FfiConverterDouble.read(from: &buf), y: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 4: return .cubic(x1: try FfiConverterDouble.read(from: &buf), y1: try FfiConverterDouble.read(from: &buf), x2: try FfiConverterDouble.read(from: &buf), y2: try FfiConverterDouble.read(from: &buf), x: try FfiConverterDouble.read(from: &buf), y: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 5: return .close
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MathSegment, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .move(x,y):
+            writeInt(&buf, Int32(1))
+            FfiConverterDouble.write(x, into: &buf)
+            FfiConverterDouble.write(y, into: &buf)
+            
+        
+        case let .line(x,y):
+            writeInt(&buf, Int32(2))
+            FfiConverterDouble.write(x, into: &buf)
+            FfiConverterDouble.write(y, into: &buf)
+            
+        
+        case let .quad(x1,y1,x,y):
+            writeInt(&buf, Int32(3))
+            FfiConverterDouble.write(x1, into: &buf)
+            FfiConverterDouble.write(y1, into: &buf)
+            FfiConverterDouble.write(x, into: &buf)
+            FfiConverterDouble.write(y, into: &buf)
+            
+        
+        case let .cubic(x1,y1,x2,y2,x,y):
+            writeInt(&buf, Int32(4))
+            FfiConverterDouble.write(x1, into: &buf)
+            FfiConverterDouble.write(y1, into: &buf)
+            FfiConverterDouble.write(x2, into: &buf)
+            FfiConverterDouble.write(y2, into: &buf)
+            FfiConverterDouble.write(x, into: &buf)
+            FfiConverterDouble.write(y, into: &buf)
+            
+        
+        case .close:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathSegment_lift(_ buf: RustBuffer) throws -> MathSegment {
+    return try FfiConverterTypeMathSegment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathSegment_lower(_ value: MathSegment) -> RustBuffer {
+    return FfiConverterTypeMathSegment.lower(value)
+}
+
+
+
+/**
+ * What an equation is written in.
+ */
+
+public enum MathSyntax: Equatable, Hashable {
+    
+    case typst
+    case tex
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MathSyntax: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMathSyntax: FfiConverterRustBuffer {
+    typealias SwiftType = MathSyntax
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MathSyntax {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .typst
+        
+        case 2: return .tex
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MathSyntax, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .typst:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .tex:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathSyntax_lift(_ buf: RustBuffer) throws -> MathSyntax {
+    return try FfiConverterTypeMathSyntax.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMathSyntax_lower(_ value: MathSyntax) -> RustBuffer {
+    return FfiConverterTypeMathSyntax.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -4281,6 +4902,54 @@ fileprivate struct FfiConverterOptionTypeEditRange: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeEditRange.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMathStroke: FfiConverterRustBuffer {
+    typealias SwiftType = MathStroke?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMathStroke.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMathStroke.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMathPaint: FfiConverterRustBuffer {
+    typealias SwiftType = MathPaint?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMathPaint.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMathPaint.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -4685,6 +5354,81 @@ fileprivate struct FfiConverterSequenceTypeInkStroke: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMathProblem: FfiConverterRustBuffer {
+    typealias SwiftType = [MathProblem]
+
+    public static func write(_ value: [MathProblem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMathProblem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MathProblem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MathProblem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMathProblem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMathShape: FfiConverterRustBuffer {
+    typealias SwiftType = [MathShape]
+
+    public static func write(_ value: [MathShape], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMathShape.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MathShape] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MathShape]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMathShape.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMathSegment: FfiConverterRustBuffer {
+    typealias SwiftType = [MathSegment]
+
+    public static func write(_ value: [MathSegment], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMathSegment.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MathSegment] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MathSegment]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMathSegment.read(from: &buf))
+        }
+        return seq
+    }
+}
 /**
  * A stroke steadied as it's drawn: the pen drags the line on a string
  * `radius` points long, so small wobbles don't show. 0 leaves it as drawn.
@@ -4696,6 +5440,60 @@ public func stabiliseInk(points: [InkPoint], radius: Double) -> [InkPoint]  {
     uniffi_calamus_ffi_fn_func_stabilise_ink(
         FfiConverterSequenceTypeInkPoint.lower(points),
         FfiConverterDouble.lower(radius),uniffiCallStatus
+    )
+})
+}
+/**
+ * Uses the CeTZ package in `directory` in place of the bundled one, for
+ * skeletal structures (CeTZ is LGPL-3.0-or-later, so whoever has the app
+ * may use their own); `None` goes back to the bundled one. Only CeTZ is
+ * swapped, the folder is read once and only as data, and it's run in
+ * Typst's sandbox (see `calamus_math::replace_cetz`). Returns how many
+ * files it read.
+ */
+public func mathReplaceCetz(directory: String?)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCalamusError_lift) {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_func_math_replace_cetz(
+        FfiConverterOptionString.lower(directory),uniffiCallStatus
+    )
+})
+}
+/**
+ * Sets an equation (what goes between the dollar signs) at `size`
+ * points, displayed (on its own) or inline.
+ */
+public func setEquation(source: String, syntax: MathSyntax, face: MathFace, size: Double, display: Bool) -> MathDrawing  {
+    return try!  FfiConverterTypeMathDrawing_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_func_set_equation(
+        FfiConverterString.lower(source),
+        FfiConverterTypeMathSyntax_lower(syntax),
+        FfiConverterTypeMathFace_lower(face),
+        FfiConverterDouble.lower(size),
+        FfiConverterBool.lower(display),uniffiCallStatus
+    )
+})
+}
+/**
+ * LaTeX math as Typst math (MiTeX's, set in its scope).
+ */
+public func texToTypst(tex: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCalamusError_lift) {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_func_tex_to_typst(
+        FfiConverterString.lower(tex),uniffiCallStatus
+    )
+})
+}
+/**
+ * Typst math as LaTeX math.
+ */
+public func typstToTex(typst: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_func_typst_to_tex(
+        FfiConverterString.lower(typst),uniffiCallStatus
     )
 })
 }
@@ -4716,6 +5514,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_calamus_ffi_checksum_func_stabilise_ink() != 59516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_func_math_replace_cetz() != 51243) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_func_set_equation() != 40465) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_func_tex_to_typst() != 43987) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_func_typst_to_tex() != 64088) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_add_stroke() != 35040) {
@@ -4878,6 +5688,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_marked_text() != 7056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_markers_hidden() != 21563) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_preset() != 65204) {

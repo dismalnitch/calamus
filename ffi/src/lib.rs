@@ -15,9 +15,14 @@ uniffi::setup_scaffolding!();
 
 mod editor;
 mod error;
+mod math;
 
 pub use editor::{
     CalamusEditor, EditAffinity, EditBlock, EditEdge, EditKind, EditLine, EditPlace, EditRange, EditRect, EditSide,
     EditEmbed, EditField, EditList, EditUnit, EditorFont, InkBinding, InkPoint, InkShape, InkStroke, stabilise_ink,
 };
 pub use error::{CalamusError, Result};
+pub use math::{
+    MathDrawing, MathFace, MathPaint, MathProblem, MathSegment, MathShape, MathStroke, MathSyntax, set_equation, tex_to_typst,
+    math_replace_cetz, typst_to_tex,
+};

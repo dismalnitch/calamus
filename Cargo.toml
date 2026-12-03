@@ -1,9 +1,10 @@
 # The editor (this crate), its bridge to other languages (ffi/), and the
 # tool that writes the bridge's Swift (uniffi-bindgen/), handwriting
 # recognition (handwriting/), explainable search folding (fold/), and what
-# Arabic-script text needs beyond shaping (arabic/).
+# Arabic-script text needs beyond shaping (arabic/), and equations set by
+# Typst (math/).
 [workspace]
-members = [".", "ffi", "uniffi-bindgen", "handwriting", "fold", "arabic"]
+members = [".", "ffi", "uniffi-bindgen", "handwriting", "fold", "arabic", "math"]
 
 [package]
 name = "calamus"

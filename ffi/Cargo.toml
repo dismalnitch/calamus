@@ -7,6 +7,7 @@ description = "Calamus across a language boundary: the editor for Swift (UniFFI)
 
 [dependencies]
 calamus = { path = ".." }
+calamus-math = { path = "../math" }
 thiserror = "2.0.21"
 uniffi = "0.32.2"
 

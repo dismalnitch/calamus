@@ -175,6 +175,11 @@ pub const GLYPH_ITALIC: u8 = 2;
 pub const GLYPH_SYNTHETIC: u8 = 4;
 pub const GLYPH_MARKER: u8 = 8;
 pub const GLYPH_LINK: u8 = 16;
+/// A superscript or subscript: set smaller (draw it at
+/// `size * SCRIPT_SCALE`), and raised or lowered already (its `glyph_y`).
+pub const GLYPH_SCRIPT: u8 = 32;
+/// How much smaller a superscript or subscript is drawn than its line.
+pub const SCRIPT_SCALE: f64 = calamus::display::SCRIPT_SIZE.0 as f64 / calamus::display::SCRIPT_SIZE.1 as f64;
 
 /// A Markdown mark the editor can put on the selection, or take off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -185,6 +190,10 @@ pub enum EditMark {
     Emphasis,
     /// `[text](url)`: ⌘K.
     Link,
+    /// `^superscript^`.
+    Superscript,
+    /// `~subscript~`.
+    Subscript,
 }
 
 /// What a paragraph of a document is.
@@ -964,6 +973,7 @@ impl CalamusEditor {
                             face | if g.synthetic { GLYPH_SYNTHETIC } else { 0 }
                                 | if g.marker { GLYPH_MARKER } else { 0 }
                                 | if g.link { GLYPH_LINK } else { 0 }
+                                | if g.script != calamus::inline::Script::Base { GLYPH_SCRIPT } else { 0 }
                         })
                         .collect(),
                     glyph_spans,
@@ -1007,6 +1017,8 @@ impl CalamusEditor {
             EditMark::Strong => calamus::inline::Mark::Strong,
             EditMark::Emphasis => calamus::inline::Mark::Emphasis,
             EditMark::Link => calamus::inline::Mark::Link,
+            EditMark::Superscript => calamus::inline::Mark::Superscript,
+            EditMark::Subscript => calamus::inline::Mark::Subscript,
         });
     }
 
@@ -1033,6 +1045,12 @@ impl CalamusEditor {
     /// How each kind of paragraph is set. The host keeps it.
     pub fn set_preset(&self, preset: EditPreset) {
         self.editor().set_preset(preset.into());
+    }
+
+    /// Whether Markdown's markers (`**`, `[`, `](url)`) take no room: for
+    /// print, where they aren't drawn and the words they mark close up.
+    pub fn set_markers_hidden(&self, hidden: bool) {
+        self.editor().set_markers_hidden(hidden);
     }
 
     /// Room the host draws in, for paragraphs: each at least `height`

@@ -533,6 +533,11 @@ void uniffi_calamus_ffi_fn_method_calamuseditor_set_kind_at(uint64_t ptr, uint32
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_marked_text(uint64_t ptr, RustBuffer text, RustBuffer selected, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_MARKERS_HIDDEN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_MARKERS_HIDDEN
+void uniffi_calamus_ffi_fn_method_calamuseditor_set_markers_hidden(uint64_t ptr, int8_t hidden, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_PRESET
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_PRESET
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_preset(uint64_t ptr, RustBuffer preset, RustCallStatus *_Nonnull out_status
@@ -636,6 +641,26 @@ uint64_t uniffi_calamus_ffi_fn_constructor_editorfont_new(RustBuffer data, RustC
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_STABILISE_INK
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_STABILISE_INK
 RustBuffer uniffi_calamus_ffi_fn_func_stabilise_ink(RustBuffer points, double radius, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_MATH_REPLACE_CETZ
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_MATH_REPLACE_CETZ
+uint32_t uniffi_calamus_ffi_fn_func_math_replace_cetz(RustBuffer directory, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_SET_EQUATION
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_SET_EQUATION
+RustBuffer uniffi_calamus_ffi_fn_func_set_equation(RustBuffer source, RustBuffer syntax, RustBuffer face, double size, int8_t display, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TEX_TO_TYPST
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TEX_TO_TYPST
+RustBuffer uniffi_calamus_ffi_fn_func_tex_to_typst(RustBuffer tex, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TYPST_TO_TEX
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_TYPST_TO_TEX
+RustBuffer uniffi_calamus_ffi_fn_func_typst_to_tex(RustBuffer typst, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_CALAMUS_FFI_RUSTBUFFER_ALLOC
@@ -901,6 +926,30 @@ void ffi_calamus_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_STABILISE_INK
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_STABILISE_INK
 uint16_t uniffi_calamus_ffi_checksum_func_stabilise_ink(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_MATH_REPLACE_CETZ
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_MATH_REPLACE_CETZ
+uint16_t uniffi_calamus_ffi_checksum_func_math_replace_cetz(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_SET_EQUATION
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_SET_EQUATION
+uint16_t uniffi_calamus_ffi_checksum_func_set_equation(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TEX_TO_TYPST
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TEX_TO_TYPST
+uint16_t uniffi_calamus_ffi_checksum_func_tex_to_typst(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TYPST_TO_TEX
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_TYPST_TO_TEX
+uint16_t uniffi_calamus_ffi_checksum_func_typst_to_tex(void
     
 );
 #endif
@@ -1225,6 +1274,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_kind_at(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_MARKED_TEXT
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_MARKED_TEXT
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_marked_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_MARKERS_HIDDEN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_MARKERS_HIDDEN
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_markers_hidden(void
     
 );
 #endif
