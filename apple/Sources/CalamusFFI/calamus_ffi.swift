@@ -3797,6 +3797,14 @@ public enum EditMark: Equatable, Hashable {
      * `[text](url)`: ⌘K.
      */
     case link
+    /**
+     * `^superscript^`.
+     */
+    case superscript
+    /**
+     * `~subscript~`.
+     */
+    case `subscript`
 
 
 
@@ -3824,6 +3832,10 @@ public struct FfiConverterTypeEditMark: FfiConverterRustBuffer {
         
         case 3: return .link
         
+        case 4: return .superscript
+        
+        case 5: return .`subscript`
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -3842,6 +3854,14 @@ public struct FfiConverterTypeEditMark: FfiConverterRustBuffer {
         
         case .link:
             writeInt(&buf, Int32(3))
+        
+        
+        case .superscript:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .`subscript`:
+            writeInt(&buf, Int32(5))
         
         }
     }

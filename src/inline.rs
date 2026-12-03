@@ -19,6 +19,8 @@
 //! - `\*` is a star, not a mark.
 //! - `[text](url)`: the url has no spaces and no line end. The text may
 //!   have marks of its own; marks don't pair across a link's edge.
+//! - `^super^` and `~sub~`, as Pandoc writes them: a script holds no
+//!   spaces (`\ ` isn't one here) and isn't empty, and `~~` is neither.
 use std::ops::Range;
 
 /// What a stretch of a paragraph is.
@@ -27,6 +29,18 @@ pub enum Mark {
     Strong,
     Emphasis,
     Link,
+    Superscript,
+    Subscript,
+}
+
+/// Where a stretch sits against the line: on it, or set smaller above or
+/// below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Script {
+    #[default]
+    Base,
+    Super,
+    Sub,
 }
 
 /// One marked stretch: its whole range, markers included, and the
@@ -59,6 +73,8 @@ pub struct Styled {
     pub marker: bool,
     /// Link text.
     pub link: bool,
+    /// Superscript or subscript.
+    pub script: Script,
 }
 
 /// The marked stretches of `text` (one paragraph: no line ends), in the
@@ -107,6 +123,37 @@ pub fn spans(text: &str) -> Vec<Span> {
     // whether it's a link's own syntax.
     let container = |i: usize| links.iter().position(|(_, t, _)| t.contains(&i)).map_or(0, |k| k + 1);
     let syntax = |i: usize| links.iter().any(|(w, t, _)| w.contains(&i) && !t.contains(&i));
+
+    // Superscripts and subscripts: a `^` or `~` to the next of the same,
+    // with no space between, inside one link's text or none.
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        let lone = |k: usize| {
+            (k == 0 || bytes[k - 1] != c || !plain(k - 1)) && (k + 1 >= bytes.len() || bytes[k + 1] != c)
+        };
+        if (c == b'^' || c == b'~') && plain(i) && !syntax(i) && lone(i) {
+            let mut j = i + 1;
+            while j < bytes.len() && !(bytes[j] == c && plain(j)) && !bytes[j].is_ascii_whitespace()
+                && container(j) == container(i) && !syntax(j)
+            {
+                j += 1;
+            }
+            if j < bytes.len() && j > i + 1 && bytes[j] == c && plain(j) && lone(j) && container(j) == container(i)
+                && !text[i + 1..j].chars().any(char::is_whitespace)
+            {
+                out.push(Span {
+                    mark: if c == b'^' { Mark::Superscript } else { Mark::Subscript },
+                    range: i..j + 1,
+                    markers: vec![i..i + 1, j..j + 1],
+                    url: None,
+                });
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
 
     // Runs of * and _.
     struct Run {
@@ -190,6 +237,7 @@ pub fn styled(text: &str, spans: &[Span]) -> Vec<Styled> {
     let mut italic = vec![false; n];
     let mut marker = vec![false; n];
     let mut link = vec![false; n];
+    let mut script = vec![Script::Base; n];
     for s in spans {
         let inner = s.markers.first().map_or(s.range.start, |m| m.end)..s.markers.last().map_or(s.range.end, |m| m.start);
         for i in inner.clone() {
@@ -197,6 +245,8 @@ pub fn styled(text: &str, spans: &[Span]) -> Vec<Styled> {
                 Mark::Strong => bold[i] = true,
                 Mark::Emphasis => italic[i] = true,
                 Mark::Link => link[i] = true,
+                Mark::Superscript => script[i] = Script::Super,
+                Mark::Subscript => script[i] = Script::Sub,
             }
         }
         for m in &s.markers {
@@ -213,14 +263,22 @@ pub fn styled(text: &str, spans: &[Span]) -> Vec<Styled> {
             (false, true) => Face::Italic,
             _ => Face::Regular,
         };
-        let here = Styled { len: 1, face, marker: marker[i], link: link[i] && !marker[i] };
+        let here = Styled {
+            len: 1,
+            face,
+            marker: marker[i],
+            link: link[i] && !marker[i],
+            script: if marker[i] { Script::Base } else { script[i] },
+        };
         match out.last_mut() {
-            Some(last) if (last.face, last.marker, last.link) == (here.face, here.marker, here.link) => last.len += 1,
+            Some(last) if (last.face, last.marker, last.link, last.script) == (here.face, here.marker, here.link, here.script) => {
+                last.len += 1
+            }
             _ => out.push(here),
         }
     }
     if out.is_empty() {
-        out.push(Styled { len: 0, face: Face::Regular, marker: false, link: false });
+        out.push(Styled { len: 0, face: Face::Regular, marker: false, link: false, script: Script::Base });
     }
     out
 }
@@ -363,5 +421,26 @@ mod tests {
         assert_eq!(at(16).face, Face::Italic);
         assert_eq!(at(0).face, Face::Regular);
         assert_eq!(styled("", &[]).len(), 1, "an empty paragraph has one empty run");
+    }
+
+    #[test]
+    fn superscripts_and_subscripts() {
+        let marks = |t: &str| spans(t).into_iter().map(|s| (s.mark, t[s.range].to_string())).collect::<Vec<_>>();
+        assert_eq!(marks("x^2^ and H~2~O"), vec![
+            (Mark::Superscript, "^2^".to_string()),
+            (Mark::Subscript, "~2~".to_string()),
+        ]);
+        // A citation's numbers, marked inside.
+        assert_eq!(marks("as shown^*1,3*^."), vec![
+            (Mark::Superscript, "^*1,3*^".to_string()),
+            (Mark::Emphasis, "*1,3*".to_string()),
+        ]);
+        // Spaces, empty scripts, strikethrough's ~~, escapes and code are none.
+        for t in ["a^b c^", "a^^", "~~struck~~", "a\\^b^", "`x^2^`", "2 ^ 3 ^ 4"] {
+            assert!(marks(t).iter().all(|(m, _)| *m != Mark::Superscript && *m != Mark::Subscript), "{t}");
+        }
+        let st = styled("x^2^", &spans("x^2^"));
+        assert_eq!(st.iter().map(|r| (r.len, r.marker, r.script)).collect::<Vec<_>>(),
+            vec![(1, false, Script::Base), (1, true, Script::Base), (1, false, Script::Super), (1, true, Script::Base)]);
     }
 }

@@ -1562,6 +1562,8 @@ impl Editor {
                 InlineMark::Strong => ("**", "**"),
                 InlineMark::Emphasis => ("*", "*"),
                 InlineMark::Link => ("[", "]()"),
+                InlineMark::Superscript => ("^", "^"),
+                InlineMark::Subscript => ("~", "~"),
             };
             // The marks hug the text: spaces at the selection's ends stay out.
             let picked = &text[sel.start..sel.end];
@@ -2025,6 +2027,22 @@ mod tests {
         e.set_selection(r(2, 2));
         e.toggle_mark(M::Emphasis);
         assert_eq!((e.text(), e.selection()), ("a **", r(3, 3)));
+    }
+
+    #[test]
+    fn scripts_are_set_smaller_and_off_the_line() {
+        use crate::inline::Script;
+        let e = editor("x^2^ H~2~O x2", 4000);
+        let line = &e.lines()[0];
+        let of = |script: Script| {
+            line.glyphs.iter().zip(&line.styles).find(|(_, s)| s.script == script && !s.marker).map(|(g, _)| *g).unwrap()
+        };
+        let (sup, sub) = (of(Script::Super), of(Script::Sub));
+        // The plain "2" at the end, for comparison.
+        let plain = *line.glyphs.last().unwrap();
+        assert_eq!((sup.id, sub.id), (plain.id, plain.id));
+        assert!(sup.advance < plain.advance && sub.advance < plain.advance);
+        assert!(sup.y < plain.y && sub.y > plain.y, "raised and lowered: {} {} {}", sup.y, sub.y, plain.y);
     }
 
     #[test]

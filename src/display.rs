@@ -146,6 +146,9 @@ pub struct GlyphStyle {
     pub marker: bool,
     /// Link text.
     pub link: bool,
+    /// Superscript or subscript: set smaller (its run's size says how
+    /// much) and raised or lowered (its `y`).
+    pub script: inline::Script,
     /// The innermost span it's in, as an index into
     /// [`Display::spans`].
     pub span: Option<usize>,
@@ -160,6 +163,13 @@ pub struct Faces {
     pub italic: Option<Arc<Font>>,
     pub bold_italic: Option<Arc<Font>>,
 }
+
+/// A superscript's or subscript's size, as a fraction of its text's.
+pub const SCRIPT_SIZE: (i64, i64) = (7, 10);
+/// How far a superscript is raised, and a subscript lowered, from the
+/// baseline, as fractions of the text's size.
+const SCRIPT_RISE: (i64, i64) = (35, 100);
+const SCRIPT_DROP: (i64, i64) = (15, 100);
 
 pub struct Display {
     font: Arc<Font>,
@@ -746,8 +756,15 @@ impl Display {
                     len: r.len,
                     style: TextStyle {
                         font: face_font(r.face).unwrap_or(style.font),
-                        // A hidden marker is set at no size: no room.
-                        size: if self.markers_hidden && r.marker { 0 } else { style.size },
+                        // A hidden marker is set at no size: no room. A
+                        // script is set smaller.
+                        size: if self.markers_hidden && r.marker {
+                            0
+                        } else if r.script != inline::Script::Base {
+                            style.size * SCRIPT_SIZE.0 / SCRIPT_SIZE.1
+                        } else {
+                            style.size
+                        },
                         ..style
                     },
                 })
@@ -825,6 +842,12 @@ impl Display {
                         .map(|g| Glyph {
                             cluster: start + g.cluster,
                             x: g.x + left,
+                            // A script, raised or lowered from the line.
+                            y: g.y + match styled.get(g.run).map_or(inline::Script::Base, |r| r.script) {
+                                inline::Script::Base => 0,
+                                inline::Script::Super => -style.size * SCRIPT_RISE.0 / SCRIPT_RISE.1,
+                                inline::Script::Sub => style.size * SCRIPT_DROP.0 / SCRIPT_DROP.1,
+                            },
                             ..*g
                         })
                         .collect(),
@@ -838,6 +861,7 @@ impl Display {
                                 synthetic: g.font == 0 && r.face != Face::Regular && face_font(r.face).is_none(),
                                 marker: r.marker,
                                 link: r.link,
+                                script: r.script,
                                 span: span_at(g.cluster),
                             }
                         })
