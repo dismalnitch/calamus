@@ -86,14 +86,8 @@ pub fn spans(text: &str) -> Vec<Span> {
     let in_code = |i: usize| code.iter().any(|r| r.contains(&i));
     // Escaped characters.
     let mut escaped = vec![false; bytes.len()];
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && !in_code(i) && i + 1 < bytes.len() && bytes[i + 1].is_ascii_punctuation() {
-            escaped[i + 1] = true;
-            i += 2;
-        } else {
-            i += 1;
-        }
+    for i in escapes_in(bytes, &code) {
+        escaped[i + 1] = true;
     }
     let plain = |i: usize| !escaped[i] && !in_code(i);
 
@@ -232,12 +226,48 @@ pub fn spans(text: &str) -> Vec<Span> {
     out
 }
 
+/// Where `text`'s escaping backslashes are: each a `\\` before ASCII
+/// punctuation, outside code, whose character is then taken as it is.
+pub fn escapes(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    escapes_in(bytes, &code_spans(bytes))
+}
+
+fn escapes_in(bytes: &[u8], code: &[Range<usize>]) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && !code.iter().any(|r| r.contains(&i)) && i + 1 < bytes.len()
+            && bytes[i + 1].is_ascii_punctuation()
+        {
+            out.push(i);
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 /// `text` as runs set in one way each, from its `spans`.
 pub fn styled(text: &str, spans: &[Span]) -> Vec<Styled> {
+    styled_with(text, spans, &[])
+}
+
+/// As `styled`, with the escaping backslashes taken as markers too: for
+/// print, where markers aren't set, so `\\[?\\]` prints `[?]`.
+pub fn styled_escapes_hidden(text: &str, spans: &[Span]) -> Vec<Styled> {
+    styled_with(text, spans, &escapes(text))
+}
+
+fn styled_with(text: &str, spans: &[Span], escapes: &[usize]) -> Vec<Styled> {
     let n = text.len();
     let mut bold = vec![false; n];
     let mut italic = vec![false; n];
     let mut marker = vec![false; n];
+    for &i in escapes {
+        marker[i] = true;
+    }
     let mut link = vec![false; n];
     let mut script = vec![Script::Base; n];
     for s in spans {
@@ -423,6 +453,23 @@ mod tests {
         assert_eq!(at(16).face, Face::Italic);
         assert_eq!(at(0).face, Face::Regular);
         assert_eq!(styled("", &[]).len(), 1, "an empty paragraph has one empty run");
+    }
+
+    #[test]
+    fn escaping_backslashes_are_markers_for_print() {
+        let t = r"a \[?\] and `\*` and \\";
+        assert_eq!(escapes(t), vec![2, 5, 21]);
+        let st = styled_escapes_hidden(t, &spans(t));
+        let mut at = 0;
+        let mut hidden = Vec::new();
+        for r in &st {
+            if r.marker {
+                hidden.extend(at..at + r.len);
+            }
+            at += r.len;
+        }
+        assert_eq!(hidden, vec![2, 5, 21], "the escapes, not code's backslash nor the escaped one");
+        assert!(styled(t, &spans(t)).iter().all(|r| !r.marker), "the editor's runs are as they were");
     }
 
     #[test]

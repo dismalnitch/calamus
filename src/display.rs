@@ -743,7 +743,12 @@ impl Display {
                 url: s.url.as_ref().map(|u| start + u.start..start + u.end),
                 ..s.clone()
             }));
-            let styled = inline::styled(text, &found);
+            // For print, an escaping backslash is hidden with the markers.
+            let styled = if self.markers_hidden && marked {
+                inline::styled_escapes_hidden(text, &found)
+            } else {
+                inline::styled(text, &found)
+            };
             let face_font = |f: Face| match f {
                 Face::Regular => None,
                 Face::Bold => self.faces.bold.as_deref(),
