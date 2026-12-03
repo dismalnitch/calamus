@@ -23,11 +23,17 @@ Rules, in order, repeated until nothing changes; each can be turned off:
 | rule | example | |
 |---|---|---|
 | compatibility | `₂` → `2`, `ℓ` → `l`, `µ` → `μ`, `ﬁ` → `fi` | NFKC |
-| equivalents | `∑` → `Σ`, `−` → `-`, `ς` → `σ` | our table |
+| equivalents | `∑` → `Σ`, `−` → `-`, `ς` → `σ`, `ם` → `מ`, maqaf → space | our table |
 | lookalikes | `ƒ` → `f`, `ɑ` → `a`, `ɸ` → `φ` | our table |
 | case | `Σ` → `σ` | |
 | marks | `é` → `e`, `ά` → `α` | Latin, Greek, Cyrillic only; `が` stays `が` |
+| points | `שָׁלוֹם` → `שלום` | Hebrew vowel points and accents, each its own switch |
 | whitespace | `H2 O` → `H2O` | off by default |
+
+`Folding::find(text, term)` is where a term is in a text, as byte ranges of
+the text as written: both folded, each match widened to whole graphemes. A
+Hebrew word typed with points or accents is held to them (`שָׁלוֹם` finds only
+that pointing; `שלום` finds every one). The editor's find (calamus#49) uses it.
 
 `Rule::is_surprising` is false for case and whitespace, which nobody needs
 pointed out.

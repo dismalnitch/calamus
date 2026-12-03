@@ -441,3 +441,23 @@ fn a_stroke_crosses_the_bridge_and_follows_its_paragraph() {
     assert!(e.set_ink(saved));
     assert_eq!(e.strokes().len(), 1);
 }
+
+#[test]
+fn found_in_utf16() {
+    // 😀 is 2 units, 4 bytes: the matches after it count in units.
+    let e = hebrew("😀 Café שָׁלוֹם cafe שלום", 600.0);
+    assert_eq!(e.set_find("cafe".into()), Some(0));
+    assert_eq!(e.found(), [r(3, 7), r(16, 20)]);
+    assert_eq!(e.selection(), r(3, 7));
+    assert_eq!(e.find_step(true), Some(1));
+    assert_eq!(e.found_current(), Some(1));
+    // Hebrew bare finds both; pointed, only the pointed one.
+    e.set_find("שלום".into());
+    let found = e.found();
+    assert_eq!(found.len(), 2);
+    assert_eq!(e.text_in(found[0]), "שָׁלוֹם");
+    e.set_find("שָׁלוֹם".into());
+    assert_eq!(e.found().len(), 1);
+    assert_eq!(e.set_find("".into()), None);
+    assert!(e.found().is_empty());
+}

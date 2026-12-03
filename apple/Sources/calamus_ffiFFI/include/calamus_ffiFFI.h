@@ -348,9 +348,29 @@ void uniffi_calamus_ffi_fn_method_calamuseditor_end_step(uint64_t ptr, RustCallS
 int8_t uniffi_calamus_ffi_fn_method_calamuseditor_face(uint64_t ptr, int8_t right_to_left, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FIND_STEP
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FIND_STEP
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_find_step(uint64_t ptr, int8_t forward, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FIND_TERM
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FIND_TERM
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_find_term(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FLIP_SIDE
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FLIP_SIDE
 int8_t uniffi_calamus_ffi_fn_method_calamuseditor_flip_side(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FOUND
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FOUND
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_found(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FOUND_CURRENT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_FOUND_CURRENT
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_found_current(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_HEIGHT
@@ -486,6 +506,11 @@ int8_t uniffi_calamus_ffi_fn_method_calamuseditor_set_embed_field(uint64_t ptr, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_FACES
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_FACES
 void uniffi_calamus_ffi_fn_method_calamuseditor_set_faces(uint64_t ptr, RustBuffer bold, RustBuffer italic, RustBuffer bold_italic, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_FIND
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_FIND
+RustBuffer uniffi_calamus_ffi_fn_method_calamuseditor_set_find(uint64_t ptr, RustBuffer term, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSEDITOR_SET_INK
@@ -981,9 +1006,33 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_face(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FIND_STEP
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FIND_STEP
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_find_step(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FIND_TERM
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FIND_TERM
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_find_term(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FLIP_SIDE
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FLIP_SIDE
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_flip_side(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FOUND
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FOUND
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_found(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FOUND_CURRENT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_FOUND_CURRENT
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_found_current(void
     
 );
 #endif
@@ -1146,6 +1195,12 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_embed_field(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_FACES
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_FACES
 uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_faces(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_FIND
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSEDITOR_SET_FIND
+uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_set_find(void
     
 );
 #endif

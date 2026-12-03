@@ -112,3 +112,69 @@ fn names_characters() {
         "LATIN SMALL LETTER E + COMBINING ACUTE ACCENT"
     );
 }
+
+fn find<'a>(text: &'a str, term: &str) -> Vec<&'a str> {
+    Folding::default()
+        .find(text, term)
+        .into_iter()
+        .map(|r| &text[r])
+        .collect()
+}
+
+#[test]
+fn finds_folded_and_maps_back() {
+    assert_eq!(find("Café, cafe, CAFÉ.", "cafe"), ["Café", "cafe", "CAFÉ"]);
+    assert_eq!(find("5 µm and 5 μm", "5 μm"), ["5 µm", "5 μm"]);
+    assert_eq!(find("a  quick\nfox, a quick fox", "quick fox"), ["quick\nfox", "quick fox"]);
+    assert_eq!(find("ﬁle", "i"), ["ﬁ"]);
+    assert!(find("anything", "   ").is_empty());
+    assert!(find("", "a").is_empty());
+}
+
+#[test]
+fn byte_ranges_are_the_texts() {
+    let text = "αβγ Café";
+    let found = Folding::default().find(text, "CAFE");
+    assert_eq!(found, [7..12]);
+}
+
+#[test]
+fn hebrew_ignores_points_and_accents() {
+    // Bereshit 1:1, pointed and with its accents.
+    let pointed = "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים";
+    assert_eq!(find(pointed, "בראשית"), ["בְּרֵאשִׁ֖ית"]);
+    assert_eq!(find(pointed, "ברא אלהים"), ["בָּרָ֣א אֱלֹהִ֑ים"]);
+    // Inside a word: ברא is in בראשית too.
+    assert_eq!(find(pointed, "ברא"), ["בְּרֵא", "בָּרָ֣א"]);
+    assert_eq!(find("בראשית ברא", "ברא"), ["ברא", "ברא"]);
+}
+
+#[test]
+fn hebrew_final_letters_and_maqaf() {
+    assert_eq!(find("שָׁלוֹם", "שלום"), ["שָׁלוֹם"]);
+    // A final letter typed mid-search still finds the word going on.
+    assert_eq!(find("שלומי", "שלום"), ["שלומ"]);
+    assert_eq!(find("כָּל־הָעָם", "כל העם"), ["כָּל־הָעָם"]);
+}
+
+#[test]
+fn hebrew_typed_with_points_is_held_to_them() {
+    let text = "שָׁלוֹם and שלום and שְׁלוֹם";
+    // Bare finds every pointing.
+    assert_eq!(find(text, "שלום"), ["שָׁלוֹם", "שלום", "שְׁלוֹם"]);
+    // Pointed finds only that pointing.
+    assert_eq!(find(text, "שָׁלוֹם"), ["שָׁלוֹם"]);
+    assert_eq!(find(text, "שְׁלוֹם"), ["שְׁלוֹם"]);
+    // Points typed, accents not: the text's accents don't matter.
+    assert_eq!(find("בָּרָ֣א", "בָּרָא"), ["בָּרָ֣א"]);
+    // A phrase: only the pointed word is held.
+    assert_eq!(find("אֱלֹהִים בָּרָא, אלהים ברא", "אלהים בָּרָא"), ["אֱלֹהִים בָּרָא"]);
+}
+
+#[test]
+fn explains_hebrew() {
+    let pieces = Folding::default().explain("שָׁם");
+    assert_eq!(pieces[0].steps[0].rule, Rule::Points);
+    assert_eq!(pieces[1].steps[0].rule, Rule::Equivalent);
+    assert_eq!(Folding::default().fold("שָׁם"), "שמ");
+}

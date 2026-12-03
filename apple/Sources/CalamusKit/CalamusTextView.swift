@@ -872,6 +872,60 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         }
     }
 
+    // MARK: Finding
+
+    /// Told how many matches there are of what's being looked for, and
+    /// which is selected, whenever either changes.
+    var onFindChange: ((_ count: Int, _ current: Int?) -> Void)?
+    private var reportedFind: (count: Int, current: Int?) = (0, nil)
+
+    /// Look for `term` (blank stops looking): the first match from the
+    /// selection on is selected and scrolled into view.
+    func find(_ term: String) {
+        moveSelection { _ = $0.setFind(term: term) }
+        revealFound()
+    }
+
+    /// Select the next match, or the one before, and scroll it into view.
+    func findStep(forward: Bool) {
+        moveSelection { _ = $0.findStep(forward: forward) }
+        revealFound()
+    }
+
+    private func moveSelection(_ body: (CalamusEditor) -> Void) {
+        guard let editor else { return }
+        inputDelegate?.selectionWillChange(self)
+        body(editor)
+        inputDelegate?.selectionDidChange(self)
+        selectionChanged()
+        setNeedsDisplay()
+    }
+
+    private func reportFound() {
+        let now = CalamusFound.state(editor)
+        guard now != reportedFind else { return }
+        reportedFind = now
+        // Not during a view update: this lands in SwiftUI state.
+        DispatchQueue.main.async { [weak self] in self?.onFindChange?(now.count, now.current) }
+    }
+
+    /// Scroll whatever holds the text so the selected match shows.
+    private func revealFound() {
+        guard let editor, let box = CalamusFound.currentBox(editor, lineHeight: lineHeight) else { return }
+        var holder = superview
+        while let view = holder, !(view is UIScrollView) { holder = view.superview }
+        guard let scroll = holder as? UIScrollView else { return }
+        let target = convert(box, to: scroll)
+        let shown = scroll.bounds.inset(by: scroll.adjustedContentInset)
+        guard !shown.contains(target) else { return }
+        // Into the middle, as far as the content goes.
+        let inset = scroll.adjustedContentInset
+        let lowest = -inset.top
+        let highest = max(lowest, scroll.contentSize.height + inset.bottom - scroll.bounds.height)
+        let y = min(max(target.midY - inset.top - shown.height / 2, lowest), highest)
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: true)
+    }
+
     /// Take the keyboard with the cursor at `offset`.
     func focusDocument(at offset: Int) {
         becomeFirstResponder()
@@ -1305,6 +1359,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         // The cursor left a paragraph that was waiting: it's set in full.
         if holding, editor?.isHolding() == false { reload() }
         reportBlocks()
+        reportFound()
         sideChanged()
         guard let display = selectionDisplay else { return }
         if isFirstResponder && !display.isActivated { display.isActivated = true }
@@ -1325,6 +1380,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         if before != (lines.last.map({ $0.top + $0.height }), inkBottom) { invalidateIntrinsicContentSize() }
         showSide()
         setNeedsDisplay()
+        reportFound()
     }
 
     /// Wraps every change to the text made here: tells the input delegate
@@ -1389,6 +1445,9 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
                 withAttributes: [.font: font, .foregroundColor: UIColor(CalamusStyle.placeholder)])
             return
         }
+        // What's being looked for, behind the text.
+        CalamusFound.draw(editor, found: UIColor(CalamusStyle.found).cgColor,
+                          current: UIColor(CalamusStyle.foundCurrent).cgColor, in: ctx)
         // Marked text: tinted, as the system does.
         if let marked = editor.marked() {
             ctx.setFillColor(tintColor.withAlphaComponent(0.15).cgColor)
@@ -1854,6 +1913,7 @@ public struct CalamusField: UIViewRepresentable {
         view.onFocusChange = { editing = $0 }
         view.onReturn = onReturn
         view.onBlocksChange = handle.map { handle in { handle.report($0, current: $1) } }
+        view.onFindChange = handle.map { handle in { handle.reportFound($0, current: $1) } }
         view.onJoin = onJoin
         view.sync(text)
         if focus {

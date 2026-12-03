@@ -248,6 +248,7 @@ name = "calamus"
 version = "0.1.0"
 dependencies = [
  "calamus-arabic",
+ "calamus-fold",
  "demerits",
  "mamre-rope",
  "mamre-text",
