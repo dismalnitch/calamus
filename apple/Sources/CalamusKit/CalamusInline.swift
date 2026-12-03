@@ -18,6 +18,11 @@ struct CalamusGlyphStyle: OptionSet, Hashable {
     static let synthetic = CalamusGlyphStyle(rawValue: 4)
     static let marker = CalamusGlyphStyle(rawValue: 8)
     static let link = CalamusGlyphStyle(rawValue: 16)
+    /// A superscript or subscript: drawn at `scriptScale` of the line's
+    /// size (its `glyphY` has it raised or lowered already).
+    static let script = CalamusGlyphStyle(rawValue: 32)
+    /// calamus-ffi's `SCRIPT_SCALE`.
+    static let scriptScale: CGFloat = 0.7
 }
 
 /// A typeface's bold, italic and bold italic, for shaping and drawing.
@@ -85,6 +90,7 @@ enum CalamusInline {
                 var face: Int // 0 none, 1 bold, 2 italic, 3 bold italic
                 var synthetic: Bool
                 var ink: Int // 0 text, 1 faint, 2 marker, 3 link
+                var script: Bool
             }
             var groups: [Key: (glyphs: [CGGlyph], positions: [CGPoint])] = [:]
             var order: [Key] = []
@@ -97,7 +103,8 @@ enum CalamusInline {
                 let face = font == 0 ? Int(style.intersection([.bold, .italic]).rawValue) : 0
                 let span = i < line.glyphSpans.count ? Int(line.glyphSpans[i]) : -1
                 let ink = style.contains(.marker) ? (active.contains(span) ? 2 : 1) : style.contains(.link) ? 3 : 0
-                let key = Key(font: font, face: face, synthetic: face != 0 && style.contains(.synthetic), ink: ink)
+                let key = Key(font: font, face: face, synthetic: face != 0 && style.contains(.synthetic), ink: ink,
+                              script: style.contains(.script))
                 if groups[key] == nil { order.append(key) }
                 groups[key, default: ([], [])].glyphs.append(line.glyphIds[i])
                 groups[key, default: ([], [])].positions.append(CGPoint(x: line.glyphX[i], y: -line.glyphY[i]))
@@ -114,7 +121,7 @@ enum CalamusInline {
                 guard let (glyphs, positions) = groups[key], key.font < fonts.count else { continue }
                 var base: CTFont = fonts[key.font]
                 if key.face != 0, !key.synthetic, let face = faces[key.face - 1] { base = face }
-                let lineSize = CGFloat(line.size)
+                let lineSize = CGFloat(line.size) * (key.script ? CalamusGlyphStyle.scriptScale : 1)
                 var font = lineSize == size ? base : CTFontCreateCopyWithAttributes(base, lineSize, nil, nil)
                 if key.synthetic, key.face & 2 != 0 {
                     // Italic with no italic: the upright, slanted.
