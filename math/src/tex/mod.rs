@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 
 use mitex_spec::CommandSpec;
 
+mod chemfig;
 mod mitex;
 mod out;
 
@@ -33,9 +34,10 @@ pub(crate) static SPEC: LazyLock<CommandSpec> = LazyLock::new(|| CommandSpec::fr
 /// ([`CHEMISTRY`](crate::CHEMISTRY), [`UNITS`](crate::UNITS)): mhchem's
 /// `\ce{..}` to typsium's `ce`, siunitx's `\qty`/`\SI`, `\unit`/`\si` and
 /// `\num` to unify's `qty`, `unit` and `num`. Their arguments are taken
-/// as written, not as math.
+/// as written, not as math. chemfig's `\chemfig{..}` goes to alchemist's
+/// `skeletize` ([`STRUCTURES`](crate::STRUCTURES)); see [`chemfig`].
 pub fn to_typst(tex: &str) -> Result<String, String> {
-    let (tex, lifted) = lift(tex);
+    let (tex, lifted) = lift(tex)?;
     let typst = mitex::convert_inner(&tex, mitex::LaTeXMode::Math, SPEC.clone(), mitex_parser::parse)?;
     let mut typst = quad_cases(&ordinary_bars(&typst));
     for (i, call) in lifted.iter().enumerate() {
@@ -52,7 +54,7 @@ fn placeholder(i: usize) -> char {
 
 /// Takes chemistry and units out of `tex`, as the Typst calls they
 /// become, leaving placeholders.
-fn lift(tex: &str) -> (String, Vec<String>) {
+fn lift(tex: &str) -> Result<(String, Vec<String>), String> {
     let mut out = String::with_capacity(tex.len());
     let mut calls = Vec::new();
     let mut rest = tex;
@@ -62,7 +64,7 @@ fn lift(tex: &str) -> (String, Vec<String>) {
         let name: String = rest[1..].chars().take_while(|c| c.is_ascii_alphabetic()).collect();
         let after = &rest[1 + name.len()..];
         let arity = match name.as_str() {
-            "ce" | "unit" | "si" | "num" => 1,
+            "ce" | "unit" | "si" | "num" | "chemfig" => 1,
             "qty" | "SI" => 2,
             _ => 0,
         };
@@ -87,6 +89,7 @@ fn lift(tex: &str) -> (String, Vec<String>) {
                 "ce" => format!("#ce({});", literal(args[0].trim())),
                 "unit" | "si" => format!("#unit({});", literal(&unit_words(args[0]))),
                 "num" => format!("#num({});", literal(&number(args[0]))),
+                "chemfig" => format!("#{};", chemfig::to_alchemist(args[0])?),
                 _ => format!("#qty({}, {});", literal(&number(args[0])), literal(&unit_words(args[1]))),
             });
             out.push(placeholder(calls.len() - 1));
@@ -99,7 +102,7 @@ fn lift(tex: &str) -> (String, Vec<String>) {
         }
     }
     out.push_str(rest);
-    (out, calls)
+    Ok((out, calls))
 }
 
 /// A braced group at the start of `s` (after spaces): what's inside, and
@@ -140,6 +143,13 @@ fn unit_words(u: &str) -> String {
     } else {
         u.replace(['{', '}'], "").replace('.', " ")
     }
+}
+
+/// What the TeX scope gets when an equation draws a structure: alchemist's
+/// calls (the prelude imports them, see [`crate::STRUCTURE_CALLS`]).
+pub(crate) fn structure_scope() -> String {
+    let calls: Vec<String> = crate::STRUCTURE_CALLS.iter().map(|c| format!("{c}: {c}")).collect();
+    format!("#let scope = scope + ({})\n", calls.join(", "))
 }
 
 /// MiTeX's scope, and ours over it, as `scope`.

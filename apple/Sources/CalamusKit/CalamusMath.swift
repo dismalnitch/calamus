@@ -57,6 +57,19 @@ public struct CalamusMathPicture: @unchecked Sendable {
         return picture
     }
 
+    /// Uses the CeTZ package in `folder` (`typst.toml` at its top) for
+    /// skeletal structures in place of the bundled one, or the bundled one
+    /// again for `nil`. CeTZ is LGPL, so whoever has the app may use their
+    /// own; only CeTZ is swapped, and Typst runs it sandboxed: it can draw
+    /// structures wrongly, not reach anything else. Returns how many files
+    /// it read.
+    @MainActor @discardableResult
+    public static func replaceCetz(with folder: URL?) throws -> Int {
+        let count = try mathReplaceCetz(directory: folder?.path(percentEncoded: false))
+        cache.removeAll()
+        return Int(count)
+    }
+
     private struct Key: Hashable {
         let source: String
         let syntax: CalamusMathSyntax

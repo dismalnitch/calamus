@@ -5306,6 +5306,22 @@ public func stabiliseInk(points: [InkPoint], radius: Double) -> [InkPoint]  {
 })
 }
 /**
+ * Uses the CeTZ package in `directory` in place of the bundled one, for
+ * skeletal structures (CeTZ is LGPL-3.0-or-later, so whoever has the app
+ * may use their own); `None` goes back to the bundled one. Only CeTZ is
+ * swapped, the folder is read once and only as data, and it's run in
+ * Typst's sandbox (see `calamus_math::replace_cetz`). Returns how many
+ * files it read.
+ */
+public func mathReplaceCetz(directory: String?)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCalamusError_lift) {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_func_math_replace_cetz(
+        FfiConverterOptionString.lower(directory),uniffiCallStatus
+    )
+})
+}
+/**
  * Sets an equation (what goes between the dollar signs) at `size`
  * points, displayed (on its own) or inline.
  */
@@ -5360,6 +5376,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_calamus_ffi_checksum_func_stabilise_ink() != 59516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_func_math_replace_cetz() != 51243) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_func_set_equation() != 40465) {

@@ -121,3 +121,47 @@ fn typst_and_its_tex_set_alike() {
         );
     }
 }
+
+#[test]
+fn structures_round_trip() {
+    round_trip("structures");
+}
+
+#[test]
+fn chemfig_comes_back_as_written() {
+    for chemfig in [
+        r"\chemfig{H_3C-CH_2-OH}",
+        r"\chemfig{H_3C-[1]CH_2-[7]OH}",
+        r"\chemfig{[:30]A-B-[::-60]C-D}",
+        r"\chemfig{A-[,2]B-[,0.5,1,2]C}",
+        r"\chemfig{C(<[2]H)(<:[6]H)(-[4]Br)-Cl}",
+        r"\chemfig{**6(------)}",
+        r"\chemfig{*6(-=-=(-COOH)-=)}",
+        r"\chemfig{*6(-=*6(-=-=-)-=-=)}",
+    ] {
+        let typst = tex::to_typst(chemfig).unwrap();
+        let back = tex::to_tex(&typst);
+        // A starting angle comes back on the first bond, which draws the same.
+        let want = chemfig.replace(r"{[:30]A-B", r"{A-[:30]B");
+        assert_eq!(back.trim(), want, "{chemfig}\n   typst {typst}");
+    }
+}
+
+#[test]
+fn chemfig_outside_the_common_part_says_so() {
+    for (chemfig, says) in [
+        (r"\chemfig{A?-B-C?}", "hooks"),
+        (r"\chemfig{@{a}A-B}", "named bonds"),
+        (r"\chemfig{A-\charge{90=+}{B}}", r"`\charge`"),
+        (r"\chemfig{*6(---}", "isn't closed"),
+    ] {
+        let e = tex::to_typst(chemfig).unwrap_err();
+        assert!(e.contains(says), "{chemfig}: {e}");
+    }
+}
+
+#[test]
+fn styled_bonds_draw_unstyled() {
+    let o = Options::default();
+    assert!(set_tex(r"\chemfig{A-[,,,,red]B-[1,,,,draw=none]C}", o).is_ok());
+}

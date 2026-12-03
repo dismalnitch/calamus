@@ -16,6 +16,8 @@ strokes and fills. The same drawing on every platform.
   it) back to LaTeX, by Typst's syntax tree and MiTeX's spec read
   backwards. The corpus (`tests/corpus/`) goes TeX, Typst, TeX and sets
   the same to a hundredth of a point.
+- **Structures** (`src/tex/chemfig.rs`): chemfig's `\chemfig{..}` to
+  alchemist's `skeletize({..})` and back; see below.
 
 Size and speed of embedding Typst: Ganderworks/postillae#108.
 
@@ -26,7 +28,7 @@ Size and speed of embedding Typst: Ganderworks/postillae#108.
 | New Computer Modern Math (Regular), from typst-assets 0.15.1 | GUST Font License (LPPL 1.3c): `NewCMMath-GUST-FONT-LICENSE.txt` |
 | STIX Two Math 2.13, from CTAN (`fonts/stix2-otf`) | SIL OFL 1.1: `STIXTwoMath-OFL.txt` |
 
-Both are bundled while we choose one; the other goes once we have.
+Both stay: Postillae sets STIX Two by default and offers New Computer Modern.
 
 ## Packages (`packages/<namespace>/<name>/<version>/`)
 
@@ -43,11 +45,49 @@ licence only).
 | `@preview/typsium:0.3.2` | chemical formulas and reactions | typst/packages | MIT |
 | `@preview/elembic:1.1.1` | (typsium's) | typst/packages | MIT OR Apache-2.0 |
 | `@preview/unify:0.8.1` | numbers and units | typst/packages | MIT |
+| `@preview/alchemist:0.2.0` | skeletal structures | typst/packages | MIT |
+| `@preview/cetz:0.5.2` | (alchemist's) drawing, with its WebAssembly core `cetz-core` | typst/packages | **LGPL-3.0-or-later**; can be swapped, see below |
+| `@preview/oxifmt:1.0.0` | (CeTZ's) | typst/packages | MIT OR Apache-2.0 |
 
 Looked at and left out: whalogen (mhchem port) needs xarrow, GPL-3.0-only;
-alchemist (skeletal structures) needs CeTZ, LGPL-3.0-or-later; metro
-(siunitx port) 0.3.0 doesn't compile on Typst 0.15. Structures wait on
-whether CeTZ's licence is all right in the App Store (postillae#108).
+metro (siunitx port) 0.3.0 doesn't compile on Typst 0.15.
+
+### CeTZ is LGPL, and can be swapped
+
+CeTZ's licence lets whoever has the app use a modified CeTZ. It's shipped
+as it came (source, its `LICENSE`, and `cetz-core`'s WebAssembly), and
+`replace_cetz(Some(dir))` (across the bridge, `math_replace_cetz`; in
+CalamusKit, `CalamusMathPicture.replaceCetz(with:)`) uses the package in
+`dir` in its place; `None` goes back. The swap is jailed:
+
+- only `@preview/cetz:0.5.2` is swapped; every other import gets what's
+  bundled;
+- the folder is read once, as data: links aren't followed, nothing outside
+  it is read, 64 MB at most;
+- Typst gives a package no files, network or clock, and runs WebAssembly in
+  wasmi, an interpreter, with bytes in and bytes out.
+
+So a broken or hostile CeTZ can draw structures wrongly or slowly, and
+nothing else. Slowly is a real gap: Typst can't stop a compile part way,
+so there's no time limit yet.
+
+## Structures: chemfig and alchemist
+
+alchemist was made after chemfig and draws as it does, so `\chemfig{..}`
+maps onto it piece for piece: atoms (alchemist's fragments), the nine bonds
+(`-` `=` `~` `>` `<` `>:` `<:` `>|` `<|`) with angle (`[2]`, `[:30]`,
+`[::30]`), length and departure and arrival atoms, branches, rings
+(`*6(..)`, and `**6(..)` with a circle), fused rings and a starting angle.
+The one difference: a chemfig bond with no angle takes the previous bond's,
+an alchemist link its branch's, so those become `relative: 0deg` (and go
+back to no angle). A bond's TikZ styling is left out of the drawing (the
+TeX keeps it). Hooks (`?`), named bonds (`@{..}`) and chemfig's macros
+(`\charge`, `\lewis`, ...) say they aren't supported yet. alchemist (and
+so CeTZ) is imported only into an equation that draws a structure: the
+first takes about 150 ms (CeTZ loading), each after about 30 ms (Mac,
+release). The corpus is `tests/corpus/structures.tex`; checked against
+chemfig's source for which end of a wedge is wide, not against chemfig's
+drawings (no TeX here).
 
 `packages/calamus/mitex/0.2.7/spec.rkyv` is MiTeX's command spec, generated from that
 scope by our own Typst; the test `mitex_spec_is_current` checks it and
@@ -65,6 +105,8 @@ vendored to fix one line: upstream writes Typst with its own prebuilt spec
 cargo run --release -p calamus-math --example bench            # cold and per-keystroke times
 cargo run -p calamus-math --example render -- out.png 'sqrt(x^2 + y^2)' [--stix] [--size 24]
 cargo run -p calamus-math --example render -- out.png '\frac{a}{b}' --tex
+cargo run -p calamus-math --example render -- out.png '\chemfig{**6(------)}' --tex
+cargo run --release -p calamus-math --example bench_structures # structures, first and after
 ```
 
 Known gaps: an `aligned` nested inside a line sits high (MiTeX's scope

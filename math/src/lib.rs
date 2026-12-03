@@ -17,7 +17,7 @@ pub mod tex;
 mod world;
 
 pub use draw::{Drawing, Paint, Segment, Shape, Stroke};
-pub use packages::bundled;
+pub use packages::{REPLACEABLE, bundled, replace_cetz};
 pub use world::MathFont;
 
 use typst::diag::SourceDiagnostic;
@@ -78,7 +78,6 @@ pub fn set_tex(tex: &str, options: Options) -> Result<Drawing, Vec<Problem>> {
 /// Sets an equation. Problems' ranges are into Typst source only; TeX's
 /// problems come back without one.
 pub fn set_equation(equation: Equation, options: Options) -> Result<Drawing, Vec<Problem>> {
-    let prelude = prelude(options);
     let (open, close) = match options.style {
         // The newline before the closing dollar ends a line comment the
         // equation might end with.
@@ -86,12 +85,18 @@ pub fn set_equation(equation: Equation, options: Options) -> Result<Drawing, Vec
         Style::Inline => ("$", "\n$"),
     };
     let (text, start, len) = match equation {
-        Equation::Typst(math) => (format!("{prelude}{open}{math}{close}"), prelude.len() + open.len(), math.len()),
+        Equation::Typst(math) => {
+            let prelude = prelude(options, math.contains("skeletize"));
+            (format!("{prelude}{open}{math}{close}"), prelude.len() + open.len(), math.len())
+        }
         Equation::Tex(tex) => {
             let math = tex::to_typst(tex).map_err(|message| vec![Problem { message, range: None }])?;
+            let structures = math.contains("#skeletize(");
             let text = format!(
-                "{prelude}{}{open}#eval({}, mode: \"math\", scope: scope){close}",
+                "{}{}{}{open}#eval({}, mode: \"math\", scope: scope){close}",
+                prelude(options, structures),
                 tex::SCOPE,
+                if structures { tex::structure_scope() } else { String::new() },
                 tex::literal(&math)
             );
             (text, usize::MAX, 0)
@@ -113,9 +118,19 @@ pub fn set_equation(equation: Equation, options: Options) -> Result<Drawing, Vec
 pub const CHEMISTRY: &str = "@preview/typsium:0.3.2";
 pub const UNITS: &str = "@preview/unify:0.8.1";
 
+/// Skeletal structures: alchemist's `skeletize` and what goes inside it,
+/// drawn by CeTZ (LGPL-3.0-or-later; see the README). Imported only into
+/// an equation that draws one, since CeTZ is slow to load the first time.
+pub const STRUCTURES: &str = "@preview/alchemist:0.2.0";
+pub(crate) const STRUCTURE_CALLS: [&str; 14] = [
+    "skeletize", "fragment", "branch", "cycle", "single", "double", "triple",
+    "cram-filled-right", "cram-filled-left", "cram-dashed-right", "cram-dashed-left",
+    "cram-hollow-right", "cram-hollow-left", "plus-link",
+];
+
 /// What comes before an equation: a page exactly its size, in our font,
-/// with chemistry and units to hand.
-fn prelude(options: Options) -> String {
+/// with chemistry and units to hand, and structures if it draws one.
+fn prelude(options: Options, structures: bool) -> String {
     let family = options.font.family();
     let size = options.size;
     format!(
@@ -123,7 +138,8 @@ fn prelude(options: Options) -> String {
          #set text(font: \"{family}\", size: {size}pt, top-edge: \"bounds\", bottom-edge: \"bounds\", fallback: false)\n\
          #show math.equation: set text(font: \"{family}\")\n\
          #import \"{CHEMISTRY}\": ce\n\
-         #import \"{UNITS}\": qty, unit, num, qtyrange, numrange\n"
+         #import \"{UNITS}\": qty, unit, num, qtyrange, numrange\n{}",
+        if structures { format!("#import \"{STRUCTURES}\": {}\n", STRUCTURE_CALLS.join(", ")) } else { String::new() }
     )
 }
 

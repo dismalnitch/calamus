@@ -613,6 +613,11 @@ uint64_t uniffi_calamus_ffi_fn_constructor_editorfont_new(RustBuffer data, RustC
 RustBuffer uniffi_calamus_ffi_fn_func_stabilise_ink(RustBuffer points, double radius, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_MATH_REPLACE_CETZ
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_MATH_REPLACE_CETZ
+uint32_t uniffi_calamus_ffi_fn_func_math_replace_cetz(RustBuffer directory, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_SET_EQUATION
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_SET_EQUATION
 RustBuffer uniffi_calamus_ffi_fn_func_set_equation(RustBuffer source, RustBuffer syntax, RustBuffer face, double size, int8_t display, RustCallStatus *_Nonnull out_status
@@ -891,6 +896,12 @@ void ffi_calamus_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_STABILISE_INK
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_STABILISE_INK
 uint16_t uniffi_calamus_ffi_checksum_func_stabilise_ink(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_MATH_REPLACE_CETZ
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_FUNC_MATH_REPLACE_CETZ
+uint16_t uniffi_calamus_ffi_checksum_func_math_replace_cetz(void
     
 );
 #endif

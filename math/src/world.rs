@@ -106,7 +106,6 @@ impl World for MathWorld {
         let path = id.vpath().get_without_slash().to_string();
         match id.root() {
             VirtualRoot::Package(spec) => packages::file(spec, &path)
-                .map(Bytes::new)
                 .ok_or_else(|| FileError::NotFound(path.into())),
             VirtualRoot::Project => Err(FileError::NotFound(path.into())),
         }
@@ -121,8 +120,14 @@ impl World for MathWorld {
     }
 }
 
-/// A bundled package's source, parsed once.
+static SOURCES: LazyLock<std::sync::Mutex<HashMap<FileId, Source>>> = LazyLock::new(Default::default);
+
+/// A package's source, parsed once (until a package is swapped).
 fn cached_source(id: FileId, text: &str) -> Source {
-    static CACHE: LazyLock<std::sync::Mutex<HashMap<FileId, Source>>> = LazyLock::new(Default::default);
-    CACHE.lock().unwrap().entry(id).or_insert_with(|| Source::new(id, text.to_string())).clone()
+    SOURCES.lock().unwrap().entry(id).or_insert_with(|| Source::new(id, text.to_string())).clone()
+}
+
+/// Forgets the packages' parsed sources, when one is swapped.
+pub(crate) fn forget_sources() {
+    SOURCES.lock().unwrap().clear();
 }

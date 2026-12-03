@@ -539,7 +539,7 @@ static UNIT_WORDS: LazyLock<std::collections::HashSet<String>> = LazyLock::new(|
             name: "unify".into(),
             version: crate::UNITS.rsplit(':').next().unwrap().parse().unwrap(),
         };
-        let text = crate::packages::file(&spec, file).map(String::from_utf8_lossy).unwrap_or_default();
+        let text = crate::packages::file(&spec, file).map(|b| String::from_utf8_lossy(b.as_slice()).into_owned()).unwrap_or_default();
         words.extend(text.lines().filter_map(|l| l.split(',').next()).map(str::to_string));
     }
     words
@@ -548,6 +548,9 @@ static UNIT_WORDS: LazyLock<std::collections::HashSet<String>> = LazyLock::new(|
 /// Chemistry and units (`ce`, `qty`, `unit`, `num` with string
 /// arguments) as mhchem and siunitx write them.
 fn package_call(name: &str, call: &SyntaxNode) -> Option<String> {
+    if name == "skeletize" {
+        return super::chemfig::from_alchemist(call);
+    }
     let args = call.children().find(|c| matches!(c.kind(), SyntaxKind::Args | SyntaxKind::MathArgs))?;
     let mut strings = Vec::new();
     fn find(n: &SyntaxNode, out: &mut Vec<String>) {

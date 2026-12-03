@@ -153,3 +153,16 @@ pub fn tex_to_typst(tex: String) -> crate::Result<String> {
 pub fn typst_to_tex(typst: String) -> String {
     calamus_math::tex::to_tex(&typst)
 }
+
+/// Uses the CeTZ package in `directory` in place of the bundled one, for
+/// skeletal structures (CeTZ is LGPL-3.0-or-later, so whoever has the app
+/// may use their own); `None` goes back to the bundled one. Only CeTZ is
+/// swapped, the folder is read once and only as data, and it's run in
+/// Typst's sandbox (see `calamus_math::replace_cetz`). Returns how many
+/// files it read.
+#[uniffi::export]
+pub fn math_replace_cetz(directory: Option<String>) -> crate::Result<u32> {
+    calamus_math::replace_cetz(directory.as_deref().map(std::path::Path::new))
+        .map(|n| n as u32)
+        .map_err(crate::CalamusError::Invalid)
+}

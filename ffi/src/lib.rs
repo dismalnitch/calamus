@@ -24,5 +24,5 @@ pub use editor::{
 pub use error::{CalamusError, Result};
 pub use math::{
     MathDrawing, MathFace, MathPaint, MathProblem, MathSegment, MathShape, MathStroke, MathSyntax, set_equation, tex_to_typst,
-    typst_to_tex,
+    math_replace_cetz, typst_to_tex,
 };
