@@ -1000,6 +1000,12 @@ impl CalamusEditor {
         self.editor().set_preset(preset.into());
     }
 
+    /// Whether Markdown's markers (`**`, `[`, `](url)`) take no room: for
+    /// print, where they aren't drawn and the words they mark close up.
+    pub fn set_markers_hidden(&self, hidden: bool) {
+        self.editor().set_markers_hidden(hidden);
+    }
+
     /// Room the host draws in, for paragraphs: each at least `height`
     /// points tall, the extra below its lines. Replaces what was given.
     pub fn set_room(&self, room: Vec<EditRoom>) {

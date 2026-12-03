@@ -947,6 +947,12 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func setMarkedText(text: String, selected: EditRange) 
     
     /**
+     * Whether Markdown's markers (`**`, `[`, `](url)`) take no room: for
+     * print, where they aren't drawn and the words they mark close up.
+     */
+    func setMarkersHidden(hidden: Bool) 
+    
+    /**
      * How each kind of paragraph is set. The host keeps it.
      */
     func setPreset(preset: EditPreset) 
@@ -1808,6 +1814,19 @@ open func setMarkedText(text: String, selected: EditRange)  {try! rustCall() {
             self.uniffiCloneHandle(),
         FfiConverterString.lower(text),
         FfiConverterTypeEditRange_lower(selected),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Whether Markdown's markers (`**`, `[`, `](url)`) take no room: for
+     * print, where they aren't drawn and the words they mark close up.
+     */
+open func setMarkersHidden(hidden: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_markers_hidden(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(hidden),uniffiCallStatus
     )
 }
 }
@@ -5535,6 +5554,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_marked_text() != 7056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_markers_hidden() != 21563) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_preset() != 65204) {

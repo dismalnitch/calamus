@@ -191,6 +191,9 @@ pub struct Display {
     /// The Markdown spans of the text as set, in byte offsets into the
     /// whole text, paragraph by paragraph.
     spans: Vec<Span>,
+    /// Whether Markdown's markers (`**`, `[`, `](url)`) take no room: set
+    /// for print, where they aren't drawn.
+    markers_hidden: bool,
 }
 
 /// How a document's paragraphs are set, kind by kind.
@@ -362,7 +365,21 @@ impl Display {
             room: std::collections::HashMap::new(),
             faces: Faces::default(),
             spans: Vec::new(),
+            markers_hidden: false,
         }
+    }
+
+    /// Whether Markdown's markers take no room, for the next
+    /// [`Display::set`]: for print, where they aren't drawn and the words
+    /// they mark close up. Whether it changed.
+    pub fn set_markers_hidden(&mut self, hidden: bool) -> bool {
+        let changed = hidden != self.markers_hidden;
+        self.markers_hidden = hidden;
+        changed
+    }
+
+    pub fn markers_hidden(&self) -> bool {
+        self.markers_hidden
     }
 
     /// The fonts for bold and italic, for the next [`Display::set`].
@@ -727,7 +744,12 @@ impl Display {
                 .iter()
                 .map(|r| Run {
                     len: r.len,
-                    style: TextStyle { font: face_font(r.face).unwrap_or(style.font), ..style },
+                    style: TextStyle {
+                        font: face_font(r.face).unwrap_or(style.font),
+                        // A hidden marker is set at no size: no room.
+                        size: if self.markers_hidden && r.marker { 0 } else { style.size },
+                        ..style
+                    },
                 })
                 .collect();
             // The innermost span a byte of this paragraph is in.
