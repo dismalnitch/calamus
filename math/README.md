@@ -78,16 +78,19 @@ maps onto it piece for piece: atoms (alchemist's fragments), the nine bonds
 (`-` `=` `~` `>` `<` `>:` `<:` `>|` `<|`) with angle (`[2]`, `[:30]`,
 `[::30]`), length and departure and arrival atoms, branches, rings
 (`*6(..)`, and `**6(..)` with a circle), fused rings and a starting angle.
-The one difference: a chemfig bond with no angle takes the previous bond's,
-an alchemist link its branch's, so those become `relative: 0deg` (and go
-back to no angle). A bond's TikZ styling is left out of the drawing (the
-TeX keeps it). Hooks (`?`), named bonds (`@{..}`) and chemfig's macros
-(`\charge`, `\lewis`, ...) say they aren't supported yet. alchemist (and
+The defaults agree too: a bond with no angle takes the starting angle
+(chemfig's leading `[..]`, alchemist's `base-angle`), not the previous
+bond's. Lines are drawn at chemfig's weight, 0.4pt at 10pt (0.04em), rather
+than CeTZ's 1pt. A bond's TikZ styling is left out of the drawing (the TeX
+keeps it). Hooks (`?`), named bonds (`@{..}`) and chemfig's macros
+(`\\charge`, `\\lewis`, ...) say they aren't supported yet. alchemist (and
 so CeTZ) is imported only into an equation that draws a structure: the
 first takes about 150 ms (CeTZ loading), each after about 30 ms (Mac,
-release). The corpus is `tests/corpus/structures.tex`; checked against
-chemfig's source for which end of a wedge is wide, not against chemfig's
-drawings (no TeX here).
+release). The corpus is `tests/corpus/structures.tex`.
+`scripts/compare-chemfig.py` draws each structure by chemfig (through
+Tectonic) beside ours; they match, but for one thing: inline, chemfig puts
+a structure's baseline at its first atom, and ours is centred on the math
+axis.
 
 `packages/calamus/mitex/0.2.7/spec.rkyv` is MiTeX's command spec, generated from that
 scope by our own Typst; the test `mitex_spec_is_current` checks it and

@@ -3,11 +3,11 @@
 //!
 //! Alchemist was made after chemfig and draws the same way: atoms (alchemist's
 //! fragments), bonds (its links) with chemfig's angles, branches and rings.
-//! What differs is the default angle. A chemfig bond with no angle takes the
-//! previous bond's; an alchemist link with none takes its branch's. So a
-//! bond with no angle becomes `relative: 0deg` (the previous link's angle),
-//! except where alchemist already picks chemfig's: a ring's own bonds, and
-//! the first bond of a branch off a ring, which points out of the ring.
+//! The defaults agree too: a bond with no angle takes the starting angle
+//! (chemfig's `[..]` before the first atom, alchemist's `base-angle`), not
+//! the previous bond's; a ring's bonds go round it, and a branch off a ring
+//! points out of it. (Checked against chemfig's own drawings with
+//! `scripts/compare-chemfig.py`.)
 //!
 //! The common part of chemfig is covered: atoms, the nine bonds (`-` `=` `~`
 //! `>` `<` `>:` `<:` `>|` `<|`) with their angle, length and from/to atoms,
@@ -90,9 +90,16 @@ pub(crate) fn to_alchemist(chemfig: &str) -> Result<String, String> {
     if p.at < p.s.len() {
         return Err(format!("chemfig: unexpected `{}`", &p.s[p.at..]));
     }
-    let mut out = String::from("skeletize({");
-    let mut first = start;
-    emit(&items, Place::Top, &mut first, &mut out);
+    let mut out = String::from("skeletize(");
+    if let Some(start) = start {
+        let degrees = match start {
+            Angle::Step(n) => n * 45.0,
+            Angle::Absolute(d) | Angle::Relative(d) => d,
+        };
+        out.push_str(&format!("config: (base-angle: {}deg), ", number(degrees)));
+    }
+    out.push('{');
+    emit(&items, &mut out);
     out.push_str("})");
     Ok(out)
 }
@@ -287,20 +294,8 @@ fn angle(a: &str) -> Result<Angle, String> {
     })
 }
 
-/// Where a sequence of items is, which decides a bond's default angle.
-#[derive(Clone, Copy, PartialEq)]
-enum Place {
-    Top,
-    /// A ring's own body: its bonds are placed by the ring.
-    Ring,
-    /// A branch off a ring's atom: its first bond points out of the ring.
-    RingBranch,
-    Branch,
-}
-
-/// Alchemist's calls for `items`, `; ` apart. `start` is the starting angle,
-/// for the first bond that has none of its own.
-fn emit(items: &[Item], place: Place, start: &mut Option<Angle>, out: &mut String) {
+/// Alchemist's calls for `items`, `; ` apart.
+fn emit(items: &[Item], out: &mut String) {
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str("; ");
@@ -313,15 +308,7 @@ fn emit(items: &[Item], place: Place, start: &mut Option<Angle>, out: &mut Strin
             }
             Item::Bond(bond) => {
                 let mut args = Vec::new();
-                let angle = match place {
-                    Place::Ring => None,
-                    Place::RingBranch if i == 0 => bond.angle,
-                    _ => Some(bond.angle.or_else(|| start.take()).unwrap_or(Angle::Relative(0.0))),
-                };
-                if bond.angle.is_some() {
-                    start.take();
-                }
-                match angle {
+                match bond.angle {
                     Some(Angle::Step(n)) => args.push(format!("angle: {}", number(n))),
                     Some(Angle::Absolute(d)) => args.push(format!("absolute: {}deg", number(d))),
                     Some(Angle::Relative(d)) => args.push(format!("relative: {}deg", number(d))),
@@ -343,13 +330,12 @@ fn emit(items: &[Item], place: Place, start: &mut Option<Angle>, out: &mut Strin
             }
             Item::Branch(body) => {
                 out.push_str("branch({");
-                let inner = if place == Place::Ring { Place::RingBranch } else { Place::Branch };
-                emit(body, inner, &mut None, out);
+                emit(body, out);
                 out.push_str("})");
             }
             Item::Ring { faces, arc, body } => {
                 out.push_str(&format!("cycle({faces}, {{"));
-                emit(body, Place::Ring, &mut None, out);
+                emit(body, out);
                 out.push_str(if *arc { "}, arc: (:))" } else { "})" });
             }
         }
@@ -389,7 +375,18 @@ pub(crate) fn from_alchemist(call: &SyntaxNode) -> Option<String> {
     let body = positional(args).into_iter().next()?;
     let items = read_block(&body)?;
     let mut out = String::from("\\chemfig{");
-    write(&items, Place::Top, &mut out);
+    for (name, value) in named(args) {
+        let config = (name == "config").then_some(())
+            .and_then(|_| value.children().find(|c| c.kind() == SyntaxKind::Named))?;
+        let mut parts = config.children().filter(|c| !matches!(c.kind(), SyntaxKind::Colon | SyntaxKind::Space));
+        let key = parts.next()?.full_text();
+        let degrees = parts.next()?.full_text().strip_suffix("deg")?.parse::<f64>().ok()?;
+        if key != "base-angle" || value.children().filter(|c| c.kind() == SyntaxKind::Named).count() != 1 {
+            return None;
+        }
+        out.push_str(&format!("[:{}]", number(degrees)));
+    }
+    write(&items, &mut out);
     out.push('}');
     Some(out)
 }
@@ -482,17 +479,14 @@ fn read_call(call: &SyntaxNode) -> Option<Item> {
     }
 }
 
-/// Items as chemfig. A link at the previous one's angle (`relative: 0deg`)
-/// is chemfig's default, so it's written without one.
-fn write(items: &[Item], place: Place, out: &mut String) {
-    for (i, item) in items.iter().enumerate() {
+/// Items as chemfig.
+fn write(items: &[Item], out: &mut String) {
+    for item in items {
         match item {
             Item::Atom(atom) => out.push_str(atom),
             Item::Bond(bond) => {
                 out.push_str(bond.kind.sign());
-                let ring_default = place == Place::Ring || (place == Place::RingBranch && i == 0);
                 let angle = match bond.angle {
-                    Some(Angle::Relative(d)) if d == 0.0 && !ring_default => String::new(),
                     Some(Angle::Step(n)) => number(n),
                     Some(Angle::Absolute(d)) => format!(":{}", number(d)),
                     Some(Angle::Relative(d)) => format!("::{}", number(d)),
@@ -515,14 +509,14 @@ fn write(items: &[Item], place: Place, out: &mut String) {
             }
             Item::Branch(body) => {
                 out.push('(');
-                write(body, if place == Place::Ring { Place::RingBranch } else { Place::Branch }, out);
+                write(body, out);
                 out.push(')');
             }
             Item::Ring { faces, arc, body } => {
                 out.push_str(if *arc { "**" } else { "*" });
                 out.push_str(&faces.to_string());
                 out.push('(');
-                write(body, Place::Ring, out);
+                write(body, out);
                 out.push(')');
             }
         }

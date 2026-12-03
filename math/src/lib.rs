@@ -139,7 +139,27 @@ fn prelude(options: Options, structures: bool) -> String {
          #show math.equation: set text(font: \"{family}\")\n\
          #import \"{CHEMISTRY}\": ce\n\
          #import \"{UNITS}\": qty, unit, num, qtyrange, numrange\n{}",
-        if structures { format!("#import \"{STRUCTURES}\": {}\n", STRUCTURE_CALLS.join(", ")) } else { String::new() }
+        if structures { structures_prelude() } else { String::new() }
+    )
+}
+
+/// alchemist's calls, with `skeletize` drawing its lines as chemfig does:
+/// 0.4pt at 10pt (TikZ's line width), so 0.04em at any size. CeTZ's own
+/// default (1pt whatever the size) is heavier than chemfig's at text sizes.
+fn structures_prelude() -> String {
+    let calls: Vec<&str> = STRUCTURE_CALLS.iter().copied().filter(|c| *c != "skeletize").collect();
+    format!(
+        "#import \"{STRUCTURES}\": {}\n\
+         #import \"{STRUCTURES}\" as alchemist\n\
+         #let skeletize(config: (:), body) = {{\n\
+           let line = black + 0.04em\n\
+           let lines = (single: (stroke: line), double: (stroke: line), triple: (stroke: line))\n\
+           alchemist.cetz.canvas({{\n\
+             alchemist.cetz.draw.set-style(stroke: line)\n\
+             alchemist.draw-skeleton-config(lines)(config: config, body)\n\
+           }})\n\
+         }}\n",
+        calls.join(", ")
     )
 }
 

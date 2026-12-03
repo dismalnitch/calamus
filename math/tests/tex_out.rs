@@ -141,9 +141,7 @@ fn chemfig_comes_back_as_written() {
     ] {
         let typst = tex::to_typst(chemfig).unwrap();
         let back = tex::to_tex(&typst);
-        // A starting angle comes back on the first bond, which draws the same.
-        let want = chemfig.replace(r"{[:30]A-B", r"{A-[:30]B");
-        assert_eq!(back.trim(), want, "{chemfig}\n   typst {typst}");
+        assert_eq!(back.trim(), chemfig, "{chemfig}\n   typst {typst}");
     }
 }
 
