@@ -24,10 +24,10 @@ fn all() -> impl Iterator<Item = &'static Entry> {
 /// A package's file: the bundled one, or the replacement CeTZ's.
 pub(crate) fn file(spec: &PackageSpec, path: &str) -> Option<Bytes> {
     let version = spec.version.to_string();
-    if (spec.namespace.as_str(), spec.name.as_str(), version.as_str()) == REPLACEABLE {
-        if let Some(files) = REPLACEMENT.read().unwrap().as_ref() {
-            return files.get(path).cloned();
-        }
+    if (spec.namespace.as_str(), spec.name.as_str(), version.as_str()) == REPLACEABLE
+        && let Some(files) = REPLACEMENT.read().unwrap().as_ref()
+    {
+        return files.get(path).cloned();
     }
     all()
         .find(|(ns, name, v, p, _)| *ns == spec.namespace && *name == spec.name && *v == version && *p == path)

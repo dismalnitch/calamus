@@ -52,6 +52,9 @@ public struct CalamusMathPicture: @unchecked Sendable {
         let key = Key(source: source, syntax: syntax, face: face, size: size, display: display)
         if let kept = cache[key] { return kept }
         let picture = CalamusMathPicture(setEquation(source: source, syntax: syntax, face: face, size: Double(size), display: display))
+        // Refused only because earlier equations ran past the time limit
+        // and are still finishing: asked again later, it may set.
+        if picture.problems.contains(where: { $0.hasPrefix("still finishing") }) { return picture }
         if cache.count > 256 { cache.removeAll(keepingCapacity: true) }
         cache[key] = picture
         return picture
@@ -61,8 +64,9 @@ public struct CalamusMathPicture: @unchecked Sendable {
     /// skeletal structures in place of the bundled one, or the bundled one
     /// again for `nil`. CeTZ is LGPL, so whoever has the app may use their
     /// own; only CeTZ is swapped, and Typst runs it sandboxed: it can draw
-    /// structures wrongly, not reach anything else. Returns how many files
-    /// it read.
+    /// structures wrongly, not reach anything else, and an equation that
+    /// takes over 2 s comes back as a problem. Returns how many files it
+    /// read.
     @MainActor @discardableResult
     public static func replaceCetz(with folder: URL?) throws -> Int {
         let count = try mathReplaceCetz(directory: folder?.path(percentEncoded: false))

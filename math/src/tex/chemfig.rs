@@ -350,11 +350,12 @@ fn alchemist_atom(atom: &str) -> String {
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
         out.push(c);
-        if (c == '^' || c == '_') && rest.starts_with('{') {
-            if let Some(end) = rest.find('}') {
-                out.push_str(&rest[1..end]);
-                rest = &rest[end + 1..];
-            }
+        if (c == '^' || c == '_')
+            && rest.starts_with('{')
+            && let Some(end) = rest.find('}')
+        {
+            out.push_str(&rest[1..end]);
+            rest = &rest[end + 1..];
         }
     }
     out

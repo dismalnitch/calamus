@@ -102,15 +102,93 @@ pub fn set_equation(equation: Equation, options: Options) -> Result<Drawing, Vec
             (text, usize::MAX, 0)
         }
     };
-    let world = world::MathWorld::new(text);
-    let document = typst::compile::<PagedDocument>(&world)
-        .output
-        .map_err(|errors| problems(&world, &errors, start, len))?;
-    let page = document
-        .pages()
-        .first()
-        .ok_or_else(|| vec![Problem { message: "nothing was set".into(), range: None }])?;
-    Ok(draw::drawing(&page.frame))
+    within_time_limit(move || {
+        let world = world::MathWorld::new(text);
+        let document = typst::compile::<PagedDocument>(&world)
+            .output
+            .map_err(|errors| problems(&world, &errors, start, len))?;
+        let page = document
+            .pages()
+            .first()
+            .ok_or_else(|| vec![Problem { message: "nothing was set".into(), range: None }])?;
+        Ok(draw::drawing(&page.frame))
+    })
+}
+
+/// How long an equation may take to set. Debug builds set a first
+/// structure in about 0.2 s, and later ones in 0.04 s, so 2 s means
+/// something has run away: a loop in Typst typed into an equation, or a
+/// swapped-in CeTZ ([`replace_cetz`]) that never finishes.
+pub const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How many equations that ran past [`TIME_LIMIT`] may still be running
+/// before others are refused outright.
+pub const RUNAWAYS_ALLOWED: usize = 2;
+
+/// Equations past their time limit that haven't finished yet.
+static RUNAWAYS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Sets an equation on a thread of its own, waiting at most [`TIME_LIMIT`].
+/// Typst can't be stopped part way (nor can the WebAssembly it runs for
+/// CeTZ), so one that runs past it is left to finish on its own, its
+/// result unused, and we answer that it took too long. Each keystroke in
+/// a runaway equation would start another, so only [`RUNAWAYS_ALLOWED`]
+/// may be running at once; while they are, nothing new is set. A Typst
+/// panic comes back as a problem, too, not a crash.
+fn within_time_limit(
+    set: impl FnOnce() -> Result<Drawing, Vec<Problem>> + Send + 'static,
+) -> Result<Drawing, Vec<Problem>> {
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+
+    let problem = |message: String| vec![Problem { message, range: None }];
+    if RUNAWAYS.load(Ordering::SeqCst) >= RUNAWAYS_ALLOWED {
+        return Err(problem(
+            "still finishing equations that took too long to set; try again in a moment".into(),
+        ));
+    }
+    let (send, receive) = mpsc::channel();
+    // Whether we stopped waiting: the thread, finishing, takes itself off
+    // the runaways if so. Behind a lock, so it can't finish between our
+    // giving up and our counting it.
+    let abandoned = Arc::new(Mutex::new(false));
+    let theirs = abandoned.clone();
+    let spawned = std::thread::Builder::new()
+        .name("calamus-math".into())
+        // Typst recurses deeply through layout; the default 2 MB isn't
+        // always enough.
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(set))
+                .unwrap_or_else(|_| Err(vec![Problem { message: "Typst failed while setting this".into(), range: None }]));
+            let abandoned = theirs.lock().unwrap_or_else(|e| e.into_inner());
+            if *abandoned {
+                RUNAWAYS.fetch_sub(1, Ordering::SeqCst);
+            } else {
+                let _ = send.send(result);
+            }
+        });
+    if let Err(e) = spawned {
+        return Err(problem(format!("couldn't start setting the equation: {e}")));
+    }
+    match receive.recv_timeout(TIME_LIMIT) {
+        Ok(result) => result,
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(problem("Typst failed while setting this".into())),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let mut gave_up = abandoned.lock().unwrap_or_else(|e| e.into_inner());
+            // It may have finished just now.
+            if let Ok(result) = receive.try_recv() {
+                return result;
+            }
+            *gave_up = true;
+            RUNAWAYS.fetch_add(1, Ordering::SeqCst);
+            Err(problem(format!(
+                "took too long to set (over {} s); is something in it running away?",
+                TIME_LIMIT.as_secs()
+            )))
+        }
+    }
 }
 
 /// What every equation can call beyond Typst's own: chemistry (typsium's

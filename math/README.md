@@ -68,8 +68,14 @@ CalamusKit, `CalamusMathPicture.replaceCetz(with:)`) uses the package in
   wasmi, an interpreter, with bytes in and bytes out.
 
 So a broken or hostile CeTZ can draw structures wrongly or slowly, and
-nothing else. Slowly is a real gap: Typst can't stop a compile part way,
-so there's no time limit yet.
+nothing else. Slowly is bounded: every equation, structure or not, is set
+on a thread of its own and given 2 s (`TIME_LIMIT`; debug builds set a
+first structure in about 0.2 s). Typst can't be stopped part way, so one
+that runs over is left to finish on its own, its result unused, and comes
+back as a problem: "took too long to set". At most two may run on like
+that (`RUNAWAYS_ALLOWED`); while they do, other equations are refused
+rather than piling up threads. The same covers a runaway loop typed
+straight into an equation.
 
 ## Structures: chemfig and alchemist
 
