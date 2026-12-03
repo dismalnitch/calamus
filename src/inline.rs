@@ -125,7 +125,9 @@ pub fn spans(text: &str) -> Vec<Span> {
     let syntax = |i: usize| links.iter().any(|(w, t, _)| w.contains(&i) && !t.contains(&i));
 
     // Superscripts and subscripts: a `^` or `~` to the next of the same,
-    // with no space between, inside one link's text or none.
+    // with no space between (a no-break space, U+00A0, is no space: as in
+    // Pandoc, it is how a citation writes `^1,\u{a0}p.\u{a0}24^`), inside one
+    // link's text or none.
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
@@ -140,7 +142,7 @@ pub fn spans(text: &str) -> Vec<Span> {
                 j += 1;
             }
             if j < bytes.len() && j > i + 1 && bytes[j] == c && plain(j) && lone(j) && container(j) == container(i)
-                && !text[i + 1..j].chars().any(char::is_whitespace)
+                && !text[i + 1..j].chars().any(|c| c.is_whitespace() && c != '\u{a0}')
             {
                 out.push(Span {
                     mark: if c == b'^' { Mark::Superscript } else { Mark::Subscript },
@@ -434,6 +436,10 @@ mod tests {
         assert_eq!(marks("as shown^*1,3*^."), vec![
             (Mark::Superscript, "^*1,3*^".to_string()),
             (Mark::Emphasis, "*1,3*".to_string()),
+        ]);
+        // A locator, its spaces no-break ones.
+        assert_eq!(marks("as shown^1,\u{a0}p.\u{a0}24^."), vec![
+            (Mark::Superscript, "^1,\u{a0}p.\u{a0}24^".to_string()),
         ]);
         // Spaces, empty scripts, strikethrough's ~~, escapes and code are none.
         for t in ["a^b c^", "a^^", "~~struck~~", "a\\^b^", "`x^2^`", "2 ^ 3 ^ 4"] {
