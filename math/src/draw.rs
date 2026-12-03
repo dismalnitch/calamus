@@ -62,7 +62,74 @@ pub(crate) fn drawing(frame: &Frame) -> Drawing {
         shapes: Vec::new(),
     };
     walk(frame, Transform::identity(), &mut out.shapes);
+    hold_strokes(&mut out);
     out
+}
+
+/// Grows a drawing to hold its strokes whole. Typst measures a CeTZ
+/// canvas by its lines' middles, so a line along its edge (a ring's bond,
+/// in a face whose letters don't reach as far) is half outside, and a
+/// platform that clips to the drawing's size draws a sliver of it, or
+/// nothing. A curve is measured by its control points too, which may be a
+/// touch more than it needs.
+fn hold_strokes(d: &mut Drawing) {
+    let (mut left, mut top, mut right, mut bottom) = (0.0f64, 0.0f64, d.width, d.height);
+    for shape in &d.shapes {
+        let Some(stroke) = shape.stroke else { continue };
+        let half = stroke.width / 2.0;
+        let mut at = |x: f64, y: f64| {
+            left = left.min(x - half);
+            top = top.min(y - half);
+            right = right.max(x + half);
+            bottom = bottom.max(y + half);
+        };
+        for seg in &shape.path {
+            match *seg {
+                Segment::Move { x, y } | Segment::Line { x, y } => at(x, y),
+                Segment::Quad { x1, y1, x, y } => {
+                    at(x1, y1);
+                    at(x, y);
+                }
+                Segment::Cubic { x1, y1, x2, y2, x, y } => {
+                    at(x1, y1);
+                    at(x2, y2);
+                    at(x, y);
+                }
+                Segment::Close => {}
+            }
+        }
+    }
+    let (dx, dy) = (-left, -top);
+    if dx > 0.0 || dy > 0.0 {
+        for shape in &mut d.shapes {
+            for seg in &mut shape.path {
+                match seg {
+                    Segment::Move { x, y } | Segment::Line { x, y } => {
+                        *x += dx;
+                        *y += dy;
+                    }
+                    Segment::Quad { x1, y1, x, y } => {
+                        *x1 += dx;
+                        *y1 += dy;
+                        *x += dx;
+                        *y += dy;
+                    }
+                    Segment::Cubic { x1, y1, x2, y2, x, y } => {
+                        *x1 += dx;
+                        *y1 += dy;
+                        *x2 += dx;
+                        *y2 += dy;
+                        *x += dx;
+                        *y += dy;
+                    }
+                    Segment::Close => {}
+                }
+            }
+        }
+        d.baseline += dy;
+    }
+    d.width = right - left;
+    d.height = bottom - top;
 }
 
 /// The first baseline a frame or anything in it has, from its top.

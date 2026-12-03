@@ -163,3 +163,25 @@ fn styled_bonds_draw_unstyled() {
     let o = Options::default();
     assert!(set_tex(r"\chemfig{A-[,,,,red]B-[1,,,,draw=none]C}", o).is_ok());
 }
+
+/// A bond along a structure's edge is drawn whole: in STIX Two, aspirin's
+/// ring reaches further right than its COOH, and Typst measures the
+/// canvas by the bond's middle.
+#[test]
+fn strokes_along_the_edge_are_inside_the_drawing() {
+    use calamus_math::{MathFont, Options, Segment, set_tex};
+    let d = set_tex(
+        r"\chemfig{*6((-O-[::-60]C(=[::-60]O)-CH_3)-(-COOH)=-=-=)}",
+        Options { font: MathFont::StixTwo, size: 15.0, ..Default::default() },
+    )
+    .unwrap();
+    for shape in d.shapes.iter().filter(|s| s.stroke.is_some()) {
+        let half = shape.stroke.unwrap().width / 2.0;
+        for seg in &shape.path {
+            if let Segment::Move { x, y } | Segment::Line { x, y } = *seg {
+                assert!(x - half >= -1e-6 && x + half <= d.width + 1e-6, "x {x} in {}", d.width);
+                assert!(y - half >= -1e-6 && y + half <= d.height + 1e-6, "y {y} in {}", d.height);
+            }
+        }
+    }
+}
