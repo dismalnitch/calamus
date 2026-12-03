@@ -178,11 +178,15 @@ public final class DocumentHandle {
 /// only spaces) belongs to the paragraph before it, so it moves and goes
 /// with it and has no caret of its own. Blank ones at the very top are one
 /// section. An object set as a block (a figure, a table) is never blank:
-/// its caption may be empty, but it's there.
+/// its caption may be empty, but it's there. Nor do blank ones join an
+/// equation: the host draws its math in room below its lines, so a blank
+/// line taken in would make the room part of the block, and the host,
+/// sizing the room from the block, would ask for more each time (Return
+/// after an equation ran away down the page).
 func documentSections(_ blocks: [EditBlock], blank: (EditRange) -> Bool) -> [EditBlock] {
     var out: [EditBlock] = []
     for b in blocks {
-        if b.kind != .embed, blank(b.range), var last = out.popLast() {
+        if b.kind != .embed, blank(b.range), out.last.map({ $0.kind != .equation }) == true, var last = out.popLast() {
             last.range = EditRange(start: last.range.start, end: b.range.end)
             last.height = b.top + b.height - last.top
             out.append(last)
