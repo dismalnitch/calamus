@@ -765,6 +765,15 @@ impl Display {
                         } else {
                             style.size
                         },
+                        // Its line height in step, so a smaller run doesn't
+                        // stretch the line below its baseline.
+                        line_height: if self.markers_hidden && r.marker {
+                            0
+                        } else if r.script != inline::Script::Base {
+                            style.line_height * SCRIPT_SIZE.0 / SCRIPT_SIZE.1
+                        } else {
+                            style.line_height
+                        },
                         ..style
                     },
                 })

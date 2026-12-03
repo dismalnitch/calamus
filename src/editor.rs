@@ -2043,6 +2043,8 @@ mod tests {
         assert_eq!((sup.id, sub.id), (plain.id, plain.id));
         assert!(sup.advance < plain.advance && sub.advance < plain.advance);
         assert!(sup.y < plain.y && sub.y > plain.y, "raised and lowered: {} {} {}", sup.y, sub.y, plain.y);
+        // And the line is no taller for them.
+        assert_eq!(line.height, editor("x2 H2O x2", 4000).lines()[0].height);
     }
 
     #[test]
@@ -2063,6 +2065,10 @@ mod tests {
                 assert_eq!(g.advance, 0, "{g:?}");
             }
         }
+        // A line with hidden markers is as tall as one without.
+        let mut plain = editor("creep after the first hour", 4000);
+        plain.set_markers_hidden(true);
+        assert_eq!(e.lines()[0].height, plain.lines()[0].height);
         // And back.
         e.set_markers_hidden(false);
         assert_eq!(width(&e), shown);
