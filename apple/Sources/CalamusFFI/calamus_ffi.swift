@@ -759,6 +759,17 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
     func face(rightToLeft: Bool)  -> Bool
     
     /**
+     * Select the next match after the selection, or the one before it,
+     * round from the end to the start; `None` when there are none.
+     */
+    func findStep(forward: Bool)  -> UInt32?
+    
+    /**
+     * What's being looked for, if anything.
+     */
+    func findTerm()  -> String?
+    
+    /**
      * Puts the cursor on the other side of where it is, without moving
      * it on the page, and holds it there: what's typed stays on that
      * side until the cursor's moved. At the right of Hebrew that ends an
@@ -766,6 +777,17 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * and "after everything". `false` where there's one side.
      */
     func flipSide()  -> Bool
+    
+    /**
+     * Where the term being looked for is, in order: kept up with the
+     * text as it changes. Empty when nothing's being looked for.
+     */
+    func found()  -> [EditRange]
+    
+    /**
+     * Which match is selected, if one is.
+     */
+    func foundCurrent()  -> UInt32?
     
     /**
      * The lines' heights added up, in points.
@@ -922,6 +944,15 @@ public protocol CalamusEditorProtocol: AnyObject, Sendable {
      * the regular font (see `GLYPH_SYNTHETIC`).
      */
     func setFaces(bold: EditorFont?, italic: EditorFont?, boldItalic: EditorFont?) 
+    
+    /**
+     * Look for `term` in the text as search does: case and accents
+     * don't matter, nor Hebrew's vowel points and accents unless `term`
+     * has them. Selects the first match from the selection on (round to
+     * the start if need be) and says which it is. A blank term stops
+     * looking; the same term again changes nothing.
+     */
+    func setFind(term: String)  -> UInt32?
     
     /**
      * Replaces the strokes with those in `bytes` (from `ink`). `false`,
@@ -1376,6 +1407,32 @@ open func face(rightToLeft: Bool) -> Bool  {
 }
     
     /**
+     * Select the next match after the selection, or the one before it,
+     * round from the end to the start; `None` when there are none.
+     */
+open func findStep(forward: Bool) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_find_step(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(forward),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What's being looked for, if anything.
+     */
+open func findTerm() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_find_term(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Puts the cursor on the other side of where it is, without moving
      * it on the page, and holds it there: what's typed stays on that
      * side until the cursor's moved. At the right of Hebrew that ends an
@@ -1386,6 +1443,31 @@ open func flipSide() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_calamus_ffi_fn_method_calamuseditor_flip_side(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Where the term being looked for is, in order: kept up with the
+     * text as it changes. Empty when nothing's being looked for.
+     */
+open func found() -> [EditRange]  {
+    return try!  FfiConverterSequenceTypeEditRange.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_found(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Which match is selected, if one is.
+     */
+open func foundCurrent() -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_found_current(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -1756,6 +1838,23 @@ open func setFaces(bold: EditorFont?, italic: EditorFont?, boldItalic: EditorFon
         FfiConverterOptionTypeEditorFont.lower(boldItalic),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Look for `term` in the text as search does: case and accents
+     * don't matter, nor Hebrew's vowel points and accents unless `term`
+     * has them. Selects the first match from the selection on (round to
+     * the start if need be) and says which it is. A blank term stops
+     * looking; the same term again changes nothing.
+     */
+open func setFind(term: String) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamuseditor_set_find(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(term),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -5441,7 +5540,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_face() != 35836) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_find_step() != 28333) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_find_term() != 52361) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_flip_side() != 40570) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_found() != 1045) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_found_current() != 27679) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_height() != 6253) {
@@ -5523,6 +5634,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_faces() != 50459) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_find() != 36781) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_set_ink() != 7433) {

@@ -20,7 +20,44 @@ public final class DocumentHandle {
     /// text: what the host draws in the room above each one's caption.
     public private(set) var embeds: [EditEmbed] = []
 
+    /// How many matches there are of what's being looked for (`find`),
+    /// kept up as the text changes; 0 when nothing is.
+    public private(set) var found = 0
+    /// Which match is selected, from 0, if one is.
+    public private(set) var foundCurrent: Int?
+
     @ObservationIgnored weak var view: CalamusTextView?
+
+    func reportFound(_ count: Int, current: Int?) {
+        if count != found { found = count }
+        if current != foundCurrent { foundCurrent = current }
+    }
+
+    // MARK: Finding (calamus#49)
+
+    /// Look for `term` in the text and highlight every match, as search
+    /// matches: case and accents don't matter, nor Hebrew's vowel points
+    /// and accents unless `term` has them. The first match from the cursor
+    /// on is selected and scrolled into view. The same term again changes
+    /// nothing; a blank one stops looking.
+    public func find(_ term: String) {
+        view?.find(term)
+    }
+
+    /// Select the next match (round from the end) and scroll to it.
+    public func findNext() {
+        view?.findStep(forward: true)
+    }
+
+    /// Select the match before (round from the start) and scroll to it.
+    public func findPrevious() {
+        view?.findStep(forward: false)
+    }
+
+    /// Stop looking: the highlights go, the selection stays on the match.
+    public func endFind() {
+        view?.find("")
+    }
 
     func report(_ blocks: [EditBlock], current: Int?) {
         if blocks != self.blocks { self.blocks = blocks }
