@@ -127,6 +127,16 @@ pub struct Editor {
     holding: Option<usize>,
     /// The lines to keep at the next layout (and only that one).
     hold_next: Option<Hold>,
+    /// What's being looked for ([`Editor::find`]), and where it is.
+    find: Option<Find>,
+}
+
+/// A term being looked for, and where it is in the text.
+struct Find {
+    term: String,
+    /// Byte ranges, in order; `None` once the text has changed, until
+    /// they're asked for.
+    found: Option<Vec<Range<usize>>>,
 }
 
 /// When a paragraph being written is set again in full (its breaks chosen
@@ -253,6 +263,7 @@ impl Editor {
             retypeset: Retypeset::EveryKey,
             holding: None,
             hold_next: None,
+            find: None,
         }
     }
 
@@ -1271,6 +1282,85 @@ impl Editor {
         }
     }
 
+    /// Look for `term` in the text as search does: folded
+    /// ([`calamus_fold::Folding::find`]), so case and accents don't
+    /// matter, nor Hebrew's vowel points and accents unless the term has
+    /// them. The first match at or after the selection's start (or the
+    /// first in the text, after the last) is selected, and its index
+    /// returned. A blank term stops looking. The same term again changes
+    /// nothing.
+    pub fn set_find(&mut self, term: &str) -> Option<usize> {
+        if term.trim().is_empty() {
+            self.find = None;
+            return None;
+        }
+        if self.find.as_ref().is_some_and(|f| f.term == term) {
+            return self.found_current();
+        }
+        self.find = Some(Find {
+            term: term.to_string(),
+            found: None,
+        });
+        let found = self.found();
+        let from = self.selection.start;
+        let at = found
+            .iter()
+            .position(|r| r.start >= from)
+            .or((!found.is_empty()).then_some(0))?;
+        self.set_selection(found[at].clone());
+        Some(at)
+    }
+
+    /// What's being looked for, if anything.
+    pub fn find_term(&self) -> Option<&str> {
+        self.find.as_ref().map(|f| f.term.as_str())
+    }
+
+    /// Where the term being looked for is: byte ranges, in order, whole
+    /// grapheme clusters. Kept up with the text.
+    pub fn found(&mut self) -> Vec<Range<usize>> {
+        let Some(find) = &mut self.find else {
+            return Vec::new();
+        };
+        if find.found.is_none() {
+            let mut found: Vec<Range<usize>> = calamus_fold::Folding::default()
+                .find(&self.flat, &find.term)
+                .into_iter()
+                .map(Range::from)
+                .collect();
+            // A document's opening break isn't text.
+            if self.document {
+                found.retain(|r| r.start > 0 || r.end > 1);
+            }
+            find.found = Some(found);
+        }
+        find.found.clone().unwrap_or_default()
+    }
+
+    /// Which match is selected, if one is.
+    pub fn found_current(&mut self) -> Option<usize> {
+        let selection = self.selection.clone();
+        self.found().iter().position(|r| *r == selection)
+    }
+
+    /// Select the next match after the selection (or before it, going
+    /// back), round from the end to the start, and say which it is.
+    /// `None` when there are none.
+    pub fn find_step(&mut self, forward: bool) -> Option<usize> {
+        let found = self.found();
+        if found.is_empty() {
+            return None;
+        }
+        let Range { start, end } = self.selection.clone();
+        let at = if forward {
+            found.iter().position(|r| r.start >= end).unwrap_or(0)
+        } else {
+            found.iter().rposition(|r| r.end <= start).unwrap_or(found.len() - 1)
+        };
+        self.set_selection(found[at].clone());
+        Some(at)
+    }
+
     /// When the paragraph being written is set again in full.
     pub fn set_retypeset(&mut self, retypeset: Retypeset) {
         self.retypeset = retypeset;
@@ -1888,6 +1978,9 @@ impl Editor {
         self.display.set(&self.flat, &self.buffer.isolates());
         self.display.set_hold(None);
         self.refresh_marks();
+        if let Some(find) = &mut self.find {
+            find.found = None;
+        }
     }
 
     fn index_utf16(&mut self) {
@@ -2866,6 +2959,64 @@ mod tests {
         assert!(e.lines().iter().all(|l| l.glyphs.first().is_none_or(|g| g.x == 0)));
     }
 
+
+    #[test]
+    fn finds_and_steps_between_matches() {
+        let mut e = editor("Cafe, café and CAFÉ.", 300);
+        e.set_selection(r(6, 6));
+        // The first match from the cursor on is selected.
+        assert_eq!(e.set_find("cafe"), Some(1));
+        let found = e.found();
+        let words: Vec<&str> = found.iter().map(|r| &e.text()[r.clone()]).collect();
+        assert_eq!(words, ["Cafe", "café", "CAFÉ"]);
+        assert_eq!(e.selection(), found[1]);
+        assert_eq!(e.found_current(), Some(1));
+        // The same term again stays put.
+        assert_eq!(e.set_find("cafe"), Some(1));
+        assert_eq!(e.find_step(true), Some(2));
+        assert_eq!(e.find_step(true), Some(0));
+        assert_eq!(e.find_step(false), Some(2));
+        assert_eq!(e.find_step(false), Some(1));
+        // From a bare cursor: the match there counts going forward.
+        e.set_selection(r(0, 0));
+        assert_eq!(e.found_current(), None);
+        assert_eq!(e.find_step(true), Some(0));
+        e.set_selection(r(0, 0));
+        assert_eq!(e.find_step(false), Some(2));
+        assert_eq!(e.set_find(" "), None);
+        assert!(e.found().is_empty());
+        assert_eq!(e.find_step(true), None);
+    }
+
+    #[test]
+    fn found_keeps_up_with_the_text() {
+        let mut e = document("one fish\ntwo fish");
+        e.set_find("fish");
+        assert_eq!(e.found().len(), 2);
+        let end = e.len();
+        e.replace(r(end, end), " red fish");
+        assert_eq!(e.found().len(), 3);
+        e.replace(r(1, 9), "");
+        assert_eq!(e.found().len(), 2);
+        assert_eq!(e.set_find("nothing"), None);
+        assert_eq!(e.found_current(), None);
+    }
+
+    #[test]
+    fn finds_hebrew_with_and_without_points() {
+        let mut e = editor("בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים, ברא שָׁלוֹם", 300);
+        e.set_find("ברא");
+        let words: Vec<String> = e.found().iter().map(|r| e.text()[r.clone()].to_string()).collect();
+        assert_eq!(words, ["בְּרֵא", "בָּרָ֣א", "ברא"]);
+        // Typed with points: only that pointing.
+        e.set_find("בָּרָא");
+        let words: Vec<String> = e.found().iter().map(|r| e.text()[r.clone()].to_string()).collect();
+        assert_eq!(words, ["בָּרָ֣א"]);
+        // A final letter finds the plain one, and points fold away.
+        e.set_find("שלום");
+        assert_eq!(e.found().len(), 1);
+        assert!(!e.selection_rects(e.selection()).is_empty());
+    }
 }
 
 /// A stroke along words that were `width` wide on one line, laid along the

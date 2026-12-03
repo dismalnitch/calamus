@@ -37,6 +37,10 @@ public enum CalamusSettings {
 public enum CalamusStyle {
     /// The text.
     public static var text: Color = .primary
+    /// Behind every match of what's being looked for (`DocumentHandle.find`).
+    public static var found: Color = .yellow.opacity(0.32)
+    /// Behind the match that's selected.
+    public static var foundCurrent: Color = .orange.opacity(0.55)
     /// The placeholder shown while the text is empty.
     public static var placeholder: Color = .secondary
     /// New ink on the text, as 0xRRGGBBAA.
@@ -65,6 +69,41 @@ public enum CalamusStyle {
     /// different way (the host's pages went dark, or light).
     public static func inkShownChanged() {
         NotificationCenter.default.post(name: inkShownNotification, object: nil)
+    }
+}
+
+/// What's being looked for, drawn behind the text the same way on every
+/// platform: every match, the selected one stronger.
+enum CalamusFound {
+    static func draw(_ editor: CalamusEditor, found: CGColor, current: CGColor, in ctx: CGContext) {
+        let ranges = editor.found()
+        guard !ranges.isEmpty else { return }
+        let selected = editor.foundCurrent().map(Int.init)
+        for (i, range) in ranges.enumerated() {
+            ctx.setFillColor(i == selected ? current : found)
+            for r in editor.selectionRects(range: range) {
+                let box = CGRect(x: r.x, y: r.y, width: r.width, height: r.height).insetBy(dx: -1.5, dy: 1)
+                ctx.addPath(CGPath(roundedRect: box, cornerWidth: 3, cornerHeight: 3, transform: nil))
+                ctx.fillPath()
+            }
+        }
+    }
+
+    /// Round the selected match, with a couple of lines either side: what
+    /// to scroll into view.
+    static func currentBox(_ editor: CalamusEditor, lineHeight: CGFloat) -> CGRect? {
+        guard let i = editor.foundCurrent().map(Int.init) else { return nil }
+        let ranges = editor.found()
+        guard ranges.indices.contains(i) else { return nil }
+        let rects = editor.selectionRects(range: ranges[i]).map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+        guard let first = rects.first else { return nil }
+        return rects.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: 0, dy: -2 * lineHeight)
+    }
+
+    /// How many matches there are, and which is selected.
+    static func state(_ editor: CalamusEditor?) -> (count: Int, current: Int?) {
+        guard let editor, editor.findTerm() != nil else { return (0, nil) }
+        return (editor.found().count, editor.foundCurrent().map(Int.init))
     }
 }
 

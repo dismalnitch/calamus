@@ -881,6 +881,41 @@ impl CalamusEditor {
         e.selection_rects(bytes(&e, range)).into_iter().map(rect).collect()
     }
 
+    // Finding
+
+    /// Look for `term` in the text as search does: case and accents
+    /// don't matter, nor Hebrew's vowel points and accents unless `term`
+    /// has them. Selects the first match from the selection on (round to
+    /// the start if need be) and says which it is. A blank term stops
+    /// looking; the same term again changes nothing.
+    pub fn set_find(&self, term: String) -> Option<u32> {
+        self.editor().set_find(&term).map(|i| i as u32)
+    }
+
+    /// What's being looked for, if anything.
+    pub fn find_term(&self) -> Option<String> {
+        self.editor().find_term().map(str::to_string)
+    }
+
+    /// Where the term being looked for is, in order: kept up with the
+    /// text as it changes. Empty when nothing's being looked for.
+    pub fn found(&self) -> Vec<EditRange> {
+        let mut e = self.editor();
+        let found = e.found();
+        found.into_iter().map(|r| units(&e, r)).collect()
+    }
+
+    /// Which match is selected, if one is.
+    pub fn found_current(&self) -> Option<u32> {
+        self.editor().found_current().map(|i| i as u32)
+    }
+
+    /// Select the next match after the selection, or the one before it,
+    /// round from the end to the start; `None` when there are none.
+    pub fn find_step(&self, forward: bool) -> Option<u32> {
+        self.editor().find_step(forward).map(|i| i as u32)
+    }
+
     // Drawing and layout
 
     pub fn lines(&self) -> Vec<EditLine> {

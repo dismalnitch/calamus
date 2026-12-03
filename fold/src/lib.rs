@@ -34,6 +34,11 @@ pub struct Folding {
     /// Never off kana (`が` stays `が`) or other scripts where the mark makes
     /// a different letter.
     pub marks: bool,
+    /// Hebrew vowel points, dagesh, rafe and the shin and sin dots:
+    /// `שָׁלוֹם` → `שלום`.
+    pub points: bool,
+    /// Hebrew cantillation accents and meteg.
+    pub cantillation: bool,
     /// Drop whitespace, since handwriting's spacing is unreliable (`H2 O`).
     /// Off, every space folds to U+0020.
     pub drop_whitespace: bool,
@@ -47,6 +52,8 @@ impl Default for Folding {
             lookalikes: true,
             case: true,
             marks: true,
+            points: true,
+            cantillation: true,
             drop_whitespace: false,
         }
     }
@@ -60,14 +67,18 @@ pub enum Rule {
     Lookalike,
     Case,
     Marks,
+    /// Hebrew vowel points or accents ([`Folding::points`],
+    /// [`Folding::cantillation`]).
+    Points,
     Whitespace,
 }
 
 impl Rule {
     /// Whether a view should point this out unasked. Everyone expects search
-    /// to ignore case and spacing; the other rules are what surprise people.
+    /// to ignore case and spacing, and a reader of Hebrew that it ignores
+    /// vowel points; the other rules are what surprise people.
     pub fn is_surprising(self) -> bool {
-        !matches!(self, Rule::Case | Rule::Whitespace)
+        !matches!(self, Rule::Case | Rule::Points | Rule::Whitespace)
     }
 
     /// A few words for a view.
@@ -78,6 +89,7 @@ impl Rule {
             Rule::Lookalike => "looks the same",
             Rule::Case => "ignoring case",
             Rule::Marks => "ignoring accents",
+            Rule::Points => "ignoring vowel points and accents",
             Rule::Whitespace => "ignoring spaces",
         }
     }
@@ -163,6 +175,13 @@ impl Folding {
                 let to = strip_marks(&s);
                 apply(steps, Rule::Marks, &mut s, to);
             }
+            if self.points || self.cantillation {
+                let to = s
+                    .chars()
+                    .filter(|&c| !(self.points && is_point(c) || self.cantillation && is_accent(c)))
+                    .collect();
+                apply(steps, Rule::Points, &mut s, to);
+            }
             if steps.len() == before {
                 break;
             }
@@ -200,6 +219,16 @@ fn accents_are_decoration(c: char) -> bool {
     )
 }
 
+/// A Hebrew vowel point, dagesh, rafe, or shin or sin dot.
+pub fn is_point(c: char) -> bool {
+    matches!(c, '\u{05B0}'..='\u{05BC}' | '\u{05BF}' | '\u{05C1}' | '\u{05C2}' | '\u{05C7}')
+}
+
+/// A Hebrew cantillation accent, meteg, or the upper or lower dot.
+pub fn is_accent(c: char) -> bool {
+    matches!(c, '\u{0591}'..='\u{05AF}' | '\u{05BD}' | '\u{05C4}' | '\u{05C5}')
+}
+
 /// A sorted char → char table.
 struct Table(&'static [(char, char)]);
 
@@ -215,6 +244,12 @@ impl Table {
 static EQUIVALENTS: Table = Table(&[
     ('ς', 'σ'), // final sigma
     ('ϲ', 'σ'), // lunate sigma
+    ('־', ' '), // maqaf, which joins two Hebrew words
+    ('ך', 'כ'), // Hebrew final letters
+    ('ם', 'מ'),
+    ('ן', 'נ'),
+    ('ף', 'פ'),
+    ('ץ', 'צ'),
     ('‐', '-'), // hyphen
     ('‑', '-'), // non-breaking hyphen
     ('‒', '-'), // figure dash
@@ -401,6 +436,8 @@ fn symbol_name(c: char) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+mod find;
 
 #[cfg(test)]
 mod tests;
