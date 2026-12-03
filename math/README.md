@@ -83,7 +83,7 @@ The defaults agree too: a bond with no angle takes the starting angle
 bond's. Lines are drawn at chemfig's weight, 0.4pt at 10pt (0.04em), rather
 than CeTZ's 1pt. A bond's TikZ styling is left out of the drawing (the TeX
 keeps it). Hooks (`?`), named bonds (`@{..}`) and chemfig's macros
-(`\\charge`, `\\lewis`, ...) say they aren't supported yet. alchemist (and
+(`\charge`, `\lewis`, ...) say they aren't supported yet. alchemist (and
 so CeTZ) is imported only into an equation that draws a structure: the
 first takes about 150 ms (CeTZ loading), each after about 30 ms (Mac,
 release). The corpus is `tests/corpus/structures.tex`.
