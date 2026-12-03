@@ -75,9 +75,10 @@ pub enum Rule {
 
 impl Rule {
     /// Whether a view should point this out unasked. Everyone expects search
-    /// to ignore case and spacing; the other rules are what surprise people.
+    /// to ignore case and spacing, and a reader of Hebrew that it ignores
+    /// vowel points; the other rules are what surprise people.
     pub fn is_surprising(self) -> bool {
-        !matches!(self, Rule::Case | Rule::Whitespace)
+        !matches!(self, Rule::Case | Rule::Points | Rule::Whitespace)
     }
 
     /// A few words for a view.

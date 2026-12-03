@@ -35,8 +35,8 @@ the text as written: both folded, each match widened to whole graphemes. A
 Hebrew word typed with points or accents is held to them (`שָׁלוֹם` finds only
 that pointing; `שלום` finds every one). The editor's find (calamus#49) uses it.
 
-`Rule::is_surprising` is false for case and whitespace, which nobody needs
-pointed out.
+`Rule::is_surprising` is false for case, whitespace and Hebrew points, which
+nobody needs pointed out.
 
 `Romanizer` spells a grapheme in Latin letters. `Builtin` names Greek letters
 and math and science symbols (`alpha`, `integral`, `not equal`), then falls
