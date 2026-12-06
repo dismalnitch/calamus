@@ -399,40 +399,42 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     /// Where the eraser has been, for its trail.
     private var erasing: [CGPoint] = []
-    private var erased = false
+    /// What the pass has left of each stroke it reached, by id: shown while
+    /// the pen is down, and written to the text once, when it lifts. Writing
+    /// on every move rewrote a stroke once per touch event, and each
+    /// rewrite stays in the text's history.
+    private var erasedLeft: [UInt64: [InkStroke]] = [:]
 
     private func erase(_ g: CalamusInkGesture) {
         switch g.state {
         case .began:
             clearInkSelection()
             erasing = []
-            erased = false
-            // The whole pass is one undo.
-            editor?.beginStep(code: "ink.erase")
+            erasedLeft = [:]
             fallthrough
         case .changed:
             let fresh = g.take().map(\.at)
             guard !fresh.isEmpty else { return }
             let stretch = (erasing.last.map { [$0] } ?? []) + fresh
             erasing += fresh
-            if eraseAlong(stretch) { erased = true }
+            if eraseAlong(stretch) { inkLayer.strokes = shownInk() }
             showEraser()
         case .ended:
             let fresh = g.take().map(\.at)
-            if !fresh.isEmpty, eraseAlong((erasing.last.map { [$0] } ?? []) + fresh) { erased = true }
+            if !fresh.isEmpty { _ = eraseAlong((erasing.last.map { [$0] } ?? []) + fresh) }
             fallthrough
         default:
-            editor?.endStep()
-            if erased { inkChanged() }
+            writeErased()
             erasing = []
             liveInk.path = nil
             liveInk.lineDashPattern = nil
         }
     }
 
-    /// Erase along a stretch of the path; whether anything changed.
+    /// Erase along a stretch of the path, in what the pass shows; whether
+    /// anything changed.
     private func eraseAlong(_ path: [CGPoint]) -> Bool {
-        guard let editor, !path.isEmpty else { return false }
+        guard !path.isEmpty else { return false }
         let whole: Bool
         let radius: CGFloat
         switch tool {
@@ -444,22 +446,61 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         var byId: [UInt64: [InkStroke]] = [:]
         for s in strokes { byId[s.id, default: []].append(s) }
         var changed = false
-        for (id, pieces) in byId {
+        for (id, drawn) in byId {
+            let pieces = erasedLeft[id] ?? drawn
             guard pieces.contains(where: { CalamusInkCut.touches($0.points, width: $0.width, path: path, radius: radius) }) else { continue }
-            guard editor.removeStroke(id: id) else { continue }
-            changed = true
-            if whole { continue }
+            if whole {
+                erasedLeft[id] = []
+                changed = true
+                continue
+            }
+            // Only the pieces the eraser reaches change; a near miss leaves
+            // the stroke as it was.
+            var left: [InkStroke] = []
+            var cut = false
             for piece in pieces {
-                for left in CalamusInkCut.cut(piece.points, width: piece.width, path: path, radius: radius) {
-                    _ = editor.addStroke(points: left, width: piece.width, color: piece.color)
+                guard let runs = CalamusInkCut.cut(piece.points, width: piece.width, path: path, radius: radius) else {
+                    left.append(piece)
+                    continue
                 }
+                cut = true
+                left += runs.map { var s = piece; s.points = $0; return s }
+            }
+            if cut {
+                erasedLeft[id] = left
+                changed = true
             }
         }
-        if changed {
-            hasInk = true
-            reload()
-        }
         return changed
+    }
+
+    /// The strokes, with what the eraser pass has left in place of those it reached.
+    private func shownInk() -> [InkStroke] {
+        guard !erasedLeft.isEmpty else { return strokes }
+        var out = strokes.filter { erasedLeft[$0.id] == nil }
+        // Not a stroke taken off meanwhile (an undo, a sync).
+        let ids = Set(strokes.map(\.id))
+        for (id, left) in erasedLeft where ids.contains(id) { out += left }
+        return out
+    }
+
+    /// Write the pass to the text: one undo, and per stroke it reached, one
+    /// removal and its pieces.
+    private func writeErased() {
+        let left = erasedLeft
+        erasedLeft = [:]
+        guard let editor, !left.isEmpty else { return }
+        editor.beginStep(code: "ink.erase")
+        for (id, pieces) in left {
+            guard editor.removeStroke(id: id) else { continue }
+            for piece in pieces {
+                _ = editor.addStroke(points: piece.points, width: piece.width, color: piece.color)
+            }
+        }
+        editor.endStep()
+        hasInk = true
+        reload()
+        inkChanged()
     }
 
     private func showEraser() {
@@ -1376,7 +1417,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         lines = editor?.lines() ?? []
         waitForPause()
         strokes = editor?.strokes() ?? []
-        inkLayer.strokes = strokes
+        inkLayer.strokes = shownInk()
         if before != (lines.last.map({ $0.top + $0.height }), inkBottom) { invalidateIntrinsicContentSize() }
         showSide()
         setNeedsDisplay()
