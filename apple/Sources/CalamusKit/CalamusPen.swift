@@ -100,17 +100,20 @@ enum CalamusInkCut {
         return false
     }
 
-    /// The runs of a stroke the eraser didn't reach.
-    static func cut(_ points: [InkPoint], width: Double, path: [CGPoint], radius: CGFloat) -> [[InkPoint]] {
+    /// The runs of a stroke the eraser didn't reach, or nil if it reached
+    /// none of it (`touches` reaches further, to the ink's edge).
+    static func cut(_ points: [InkPoint], width: Double, path: [CGPoint], radius: CGFloat) -> [[InkPoint]]? {
         var pieces: [[InkPoint]] = [[]]
+        var reached = false
         for p in dense(points) {
             if distance(point(p), toPath: path) <= radius + width / 4 {
+                reached = true
                 if !(pieces.last?.isEmpty ?? true) { pieces.append([]) }
             } else {
                 pieces[pieces.count - 1].append(p)
             }
         }
-        return pieces.filter { $0.count > 1 }
+        return reached ? pieces.filter { $0.count > 1 } : nil
     }
 
     static func contains(_ lasso: [CGPoint], _ p: CGPoint) -> Bool {
