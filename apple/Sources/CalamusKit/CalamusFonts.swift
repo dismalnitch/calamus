@@ -29,11 +29,23 @@ nonisolated enum CalamusFonts {
         return own + typeface.fallbacks.compactMap(font) + loaded
     }
 
-    private static func font(_ data: Data) -> (shaping: EditorFont, descriptor: CTFontDescriptor)? {
+    /// A font from its file's bytes: taken up the first time, then the
+    /// same one every time (a page of many texts in one typeface parses it
+    /// once). Any thread; two asking for a new font at once may both parse
+    /// it, and neither waits on the other.
+    static func font(_ data: Data) -> (shaping: EditorFont, descriptor: CTFontDescriptor)? {
+        if let kept = parsing.withLock({ parsed[data] }) { return kept }
         guard let shaping = try? EditorFont(data: data),
               let descriptor = CTFontManagerCreateFontDescriptorFromData(data as CFData) else { return nil }
+        parsing.withLock { parsed[data] = (shaping, descriptor) }
         return (shaping, descriptor)
     }
+
+    // Fonts are a handful (a host's typefaces, their faces and fallbacks),
+    // so they're kept for good. Neither a font nor its descriptor changes;
+    // `parsing` guards the list itself.
+    nonisolated(unsafe) private static var parsed: [Data: (shaping: EditorFont, descriptor: CTFontDescriptor)] = [:]
+    private static let parsing = NSLock()
 }
 
 /// What a text is set in: a font file of the host's (any OpenType or
