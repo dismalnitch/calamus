@@ -7,12 +7,14 @@ import CalamusFFI
 
 /// The fonts Calamus sets text in. They're bundled (Support/Fonts) and
 /// handed over as bytes, so every device shapes and draws the same glyphs.
-enum CalamusFonts {
+nonisolated enum CalamusFonts {
     /// The body font first, then what to fall back to, in order.
     static let files = ["Inter-Regular.ttf", "NotoSansHebrew-Regular.ttf"]
 
     /// Each font that loaded, for the core to shape with and for drawing.
-    static let loaded: [(shaping: EditorFont, descriptor: CTFontDescriptor)] = files.compactMap { file in
+    // Read from any thread (`CalamusOpened`): set once, and font
+    // descriptors don't change.
+    nonisolated(unsafe) static let loaded: [(shaping: EditorFont, descriptor: CTFontDescriptor)] = files.compactMap { file in
         let name = (file as NSString).deletingPathExtension
         let ext = (file as NSString).pathExtension
         guard let url = Bundle.main.url(forResource: name, withExtension: ext),
@@ -38,7 +40,7 @@ enum CalamusFonts {
 /// TrueType font, handed over as bytes, so it shapes the same everywhere),
 /// with Calamus's own to fall back to, and a size. With no file, it's
 /// Calamus's own.
-public struct CalamusTypeface: Equatable, Sendable {
+nonisolated public struct CalamusTypeface: Equatable, Sendable {
     public var data: Data?
     /// Fonts to try, in order, for what `data`'s lacks, before Calamus's
     /// own (a serif Hebrew beside a serif Latin, say).

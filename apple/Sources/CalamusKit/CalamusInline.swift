@@ -28,7 +28,7 @@ struct CalamusGlyphStyle: OptionSet, Hashable {
 /// A typeface's bold, italic and bold italic, for shaping and drawing.
 /// Any may be missing; its glyphs are then the regular face's, drawn
 /// slanted or thickened.
-struct CalamusFaces {
+nonisolated struct CalamusFaces {
     var bold: (shaping: EditorFont, descriptor: CTFontDescriptor)?
     var italic: (shaping: EditorFont, descriptor: CTFontDescriptor)?
     var boldItalic: (shaping: EditorFont, descriptor: CTFontDescriptor)?
