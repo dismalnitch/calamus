@@ -35,9 +35,7 @@ nonisolated struct CalamusFaces {
 
     init(_ typeface: CalamusTypeface) {
         func load(_ data: Data?) -> (shaping: EditorFont, descriptor: CTFontDescriptor)? {
-            guard let data, let shaping = try? EditorFont(data: data),
-                  let descriptor = CTFontManagerCreateFontDescriptorFromData(data as CFData) else { return nil }
-            return (shaping, descriptor)
+            data.flatMap(CalamusFonts.font)
         }
         bold = load(typeface.bold)
         italic = load(typeface.italic)
