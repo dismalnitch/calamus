@@ -1,6 +1,6 @@
-//! Private-use characters (tolege#218): U+E000 to U+F8FF and planes 15 and 16
-//! mean whatever each font says they mean, so Idem sets them only in fonts
-//! allowed to ([`Font::with_private_use`]): in tolege, the fonts an account
+//! Private-use characters: U+E000 to U+F8FF and planes 15 and 16
+//! mean whatever each font says they mean, so Calamus sets them only in fonts
+//! allowed to ([`Font::with_private_use`]): the fonts a user
 //! installed, say for Tengwar or pIqaD, and never the bundled ones, whose
 //! private-use glyphs would only be a guess.
 

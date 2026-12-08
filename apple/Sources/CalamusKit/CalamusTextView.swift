@@ -1,5 +1,5 @@
 // A text block edited in Calamus: the text, selection, marked text and
-// layout live in Rust (`CalamusEditor`, core/postillae-core/src/editor.rs).
+// layout live in Rust (`CalamusEditor`, ffi/src/editor.rs).
 // This view adapts UIKit's text input to it and draws the glyphs it hands
 // back, in the same font files it shaped with.
 //
@@ -9,8 +9,7 @@
 // two pieces of text that run different ways meet, two places share a
 // spot; a flag on the cursor shows which it's at (`CalamusSideFlag`), a
 // tap on the flag or the shortcut bar's button switches between them, and
-// a touch there takes the one the keyboard types on. One font and its fallbacks; no undo. The view belongs in
-// Calamus's own Swift package once that exists.
+// a touch there takes the one the keyboard types on. One font and its fallbacks; no undo.
 #if os(iOS)
 import CoreText
 import CalamusFFI

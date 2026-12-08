@@ -1,4 +1,4 @@
-//! The test fonts too big for git, downloaded by `fonts/fetch.sh` (tolege#218)
+//! The test fonts too big for git, downloaded by `fonts/fetch.sh`
 //! into `fonts/fetched/`. The first font asked for runs the script, which
 //! fetches whatever is missing and checks every file's SHA-256, so a fresh
 //! checkout needs only a network.

@@ -2,9 +2,8 @@
 //!
 //! A walking skeleton of the editor: the text, the selection and marked
 //! text, and edits to them, with a [`Display`] of the text set into lines
-//! for the answers about where things are. Ported from tolege's
-//! editing-on-Idem proof of concept (tolege#216) so a host app can type in
-//! it while the real pieces are built.
+//! for the answers about where things are. It began as a proof of concept
+//! so a host app could type in it while the real pieces were built.
 //!
 //! Offsets are UTF-8 byte offsets into the whole text, as in
 //! [`Buffer`]; lengths are scaled points, as in [`layout`](crate::layout).

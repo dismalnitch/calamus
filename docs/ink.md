@@ -88,4 +88,4 @@ These belong to stage 3, where the writer steps in.
 
 - **Calamus** works out the binding (it owns layout and every box), keeps the anchor, and redraws marks.
 - **mamre** stores strokes as events, pins them to text, merges them and undoes them.
-- **The app** (Postillae) passes Pencil input through and draws the ink layer.
+- **The app** passes Pencil input through and draws the ink layer.

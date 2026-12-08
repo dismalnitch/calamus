@@ -7,7 +7,7 @@
 # after any change to ffi/, and commit what it writes with the change.
 #
 # The package carries no compiled Rust. The host links calamus-ffi into its
-# own library (Postillae's core depends on it), from the same revision as
+# own library (its Rust core depends on it), from the same revision as
 # the package: the generated Swift checks, when it starts, that the library
 # matches it.
 set -euo pipefail

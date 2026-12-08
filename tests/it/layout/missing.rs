@@ -1,4 +1,4 @@
-//! What Idem draws when no font has a character (tolege#218): each grapheme
+//! What Calamus draws when no font has a character: each grapheme
 //! cluster no font can start is one missing glyph, its run's font's
 //! `.notdef` (glyph 0), however many characters it holds. A caller that
 //! wants something better adds a font that has everything to the end of the

@@ -1,12 +1,11 @@
-//! Caret stops: every place on a line where a text cursor can stand (tolege#236,
-//! the first milestone of editing on Idem, tolege#216).
+//! Caret stops: every place on a line where a text cursor can stand.
 //!
 //! # Why this exists
 //!
 //! A note editor needs a cursor, a selection and taps that land in the
 //! right place. `UITextView` can't be that editor: it lays text out itself,
-//! so its cursor would sit where *Apple* broke the line, not where Idem did.
-//! So tolege has its own text view. UIKit still draws the cursor, the
+//! so its cursor would sit where *Apple* broke the line, not where Calamus did.
+//! So Calamus has its own text view. UIKit still draws the cursor, the
 //! selection highlight, the handles and the magnifier (`UITextInteraction`),
 //! but it asks our view where things are:
 //!
@@ -20,7 +19,7 @@
 //! this" and become a chatty, copy-heavy conversation with UIKit (decided
 //! against, 2026-11-12). So the rule is **Rust computes, Swift looks
 //! things up**: each edit makes one call, re-setting the paragraph that
-//! changed, and with each line Idem hands back a small table of **caret
+//! changed, and with each line Calamus hands back a small table of **caret
 //! stops**. Swift answers all four questions from that table with plain
 //! lookups and binary searches.
 //!
@@ -91,13 +90,13 @@
 //! includes that, so stops read from glyph positions come out right; stops
 //! computed from advances alone wouldn't.
 //!
-//! **Right to left is coming (tolege#221).** Hebrew and Arabic set right to left,
+//! **Right to left is coming.** Hebrew and Arabic set right to left,
 //! and mixed lines run both ways at once. So nothing here may assume x
 //! grows with the offset: keep stops in *text* order, each with its own x,
 //! and let the lookups search by x when they need to.
 //!
 //! **Offsets are bytes here, UTF-16 in Swift.** Rust strings are UTF-8, so
-//! offsets in Idem are byte offsets. The bridge (`tolege-ffi`) already
+//! offsets in Calamus are byte offsets. The bridge (`calamus-ffi`) already
 //! turns byte offsets into UTF-16 ones for glyph clusters; stops need the
 //! same treatment there, not here.
 //!
@@ -110,7 +109,7 @@
 //!
 //! # How to know it's right
 //!
-//! The same way the rest of Idem is tested: random paragraphs, every
+//! The same way the rest of Calamus is tested: random paragraphs, every
 //! line checked. For instance: every grapheme boundary in a line's range
 //! has exactly one stop on that line; no stop falls inside a cluster; the
 //! first and last stops are the line's ends; at a soft break, the last stop

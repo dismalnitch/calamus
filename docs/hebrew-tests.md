@@ -69,7 +69,7 @@ A pass means the editor did what the test says, with these fonts and at this wid
 
 ## Decisions written into the tests
 
-Each one is a sentence starting "Decision:" in its test. They're for a Hebrew reader to confirm or change, with Kat ideally:
+Each one is a sentence starting "Decision:" in its test. They're for a Hebrew reader to confirm or change:
 
 1. **Backspace on a pointed letter.** Whole letter (as now), or the last point first?
 2. **Maqaf.** Two words (as now), or one word for selection?
