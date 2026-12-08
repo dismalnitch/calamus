@@ -1,4 +1,4 @@
-//! Tolege's typesetter: text in, lines of positioned glyphs out, the same on
+//! Calamus's typesetter: text in, lines of positioned glyphs out, the same on
 //! every platform.
 //!
 //! A paragraph goes through four steps:
@@ -41,7 +41,7 @@
 //!
 //! Fonts are handed over as bytes, never asked of the system by name. Each
 //! run's style has its font and an ordered list of fallback fonts
-//! ([`TextStyle::fallback`]); Idem sets each grapheme cluster in the first
+//! ([`TextStyle::fallback`]); Calamus sets each grapheme cluster in the first
 //! of them that has all its characters, and shapes each stretch in one font
 //! as a whole. Every [`Glyph`] says which of its run's fonts it's from.
 //!
@@ -79,7 +79,7 @@ use rustybuzz::{Direction, Language, Script, ShapePlan, UnicodeBuffer};
 use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Scaled points in a point: every length in Idem is in scaled points.
+/// Scaled points in a point: every length in Calamus is in scaled points.
 pub const PT: i64 = 65_536;
 
 /// A font file, checked and ready to shape with.
@@ -113,7 +113,7 @@ pub enum FontError {
 impl std::fmt::Display for FontError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FontError::Unreadable => f.write_str("not a font Idem can read"),
+            FontError::Unreadable => f.write_str("not a font Calamus can read"),
         }
     }
 }
@@ -138,10 +138,10 @@ impl Font {
     /// Let this font set private-use characters (U+E000 to U+F8FF, and
     /// planes 15 and 16). Unicode gives those no meaning: each font that has
     /// them decides its own, so U+E000 is a Tengwar letter in one font and a
-    /// logo in another. Without this, Idem never takes one from this font,
+    /// logo in another. Without this, Calamus never takes one from this font,
     /// wherever it is in the list, and a character no font may set is a
-    /// missing glyph. In tolege, the fonts an account installed get this;
-    /// the fonts tolege bundles don't.
+    /// missing glyph. A host might give this to fonts its user installed,
+    /// and not to the fonts it bundles.
     pub fn with_private_use(mut self) -> Font {
         self.private_use = true;
         self

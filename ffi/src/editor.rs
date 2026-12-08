@@ -9,7 +9,7 @@
 //! table of caret stops handed over with each line, looked up in the shell.
 //!
 //! The editor doesn't store anything. The host reads `text()` and saves it
-//! wherever it keeps text (Postillae: `Workspace::set_block_text`).
+//! wherever it keeps text.
 //!
 //! Text that runs right to left is set that way, and mixed with text
 //! that doesn't: Calamus keeps each stretch that runs against its

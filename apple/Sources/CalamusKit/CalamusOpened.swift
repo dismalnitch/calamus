@@ -53,7 +53,7 @@ public nonisolated final class CalamusOpened: @unchecked Sendable {
             #endif
             if document {
                 editor.setDocument(on: true)
-                // A draft with no history yet takes its kinds from outside.
+                // A document with no history yet takes its kinds from outside.
                 if history == nil {
                     for (block, kind) in zip(editor.blocks(), kinds) where kind != .text {
                         editor.setKindAt(offset: block.range.start, kind: kind)

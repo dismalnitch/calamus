@@ -1,4 +1,4 @@
-// A draft as one Calamus document: what the page around the text view
+// A text as one Calamus document: what the page around the text view
 // needs to know about its paragraphs, and how it asks for changes.
 import Foundation
 import Observation

@@ -11,7 +11,7 @@
 # so `cargo test` is enough on a fresh checkout (with a network).
 #
 # CALAMUS_FONT_MIRROR=https://... fetches every file from <mirror>/<name>
-# instead, for when the fonts are hosted somewhere of tolege's own.
+# instead, for when the fonts are hosted somewhere of your own.
 #
 # All are SIL Open Font License 1.1.
 set -eu

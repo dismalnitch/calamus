@@ -1,7 +1,7 @@
 //! calamus-math
 //!
 //! Equations for Calamus. Typst sets them (upstream Typst, unmodified,
-//! embedded: see Ganderworks/postillae#108 for its size and speed), in a
+//! embedded; see the README for its size and speed), in a
 //! world of our own that holds only our math fonts and the packages we
 //! bundle, with no files and no downloads. What Typst sets comes back as a
 //! [`Drawing`]: filled and stroked paths in points, glyphs already outlined,

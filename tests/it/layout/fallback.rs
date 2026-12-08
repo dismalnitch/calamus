@@ -1,4 +1,4 @@
-//! Font fallback (tolege#218): each grapheme cluster set in the first of its run's
+//! Font fallback: each grapheme cluster set in the first of its run's
 //! fonts that has it, never split between two. Body text is Inter, which has
 //! Latin, Greek and Cyrillic, falling back to Noto for Hebrew, Arabic,
 //! Devanagari, Thai, Japanese and the Latin Inter lacks.

@@ -19,7 +19,12 @@ strokes and fills. The same drawing on every platform.
 - **Structures** (`src/tex/chemfig.rs`): chemfig's `\chemfig{..}` to
   alchemist's `skeletize({..})` and back; see below.
 
-Size and speed of embedding Typst: Ganderworks/postillae#108.
+Size and speed of embedding Typst 0.15.1 (measured on iOS arm64, release,
+thin LTO, `opt-level = "s"`, stripped): the linked library is 21.9 MB
+installed, 8.8 MB gzipped; the math font is 1.3 MB; one equation takes about
+1.5 ms warm and 9 ms cold. About 46% of Typst's code (4.9 of 10.7 MB) is
+parts math doesn't use, but typst-library has no Cargo features to leave
+them out (typst/typst#3857), so it's embedded unmodified.
 
 ## Fonts (`fonts/`)
 
@@ -28,7 +33,7 @@ Size and speed of embedding Typst: Ganderworks/postillae#108.
 | New Computer Modern Math (Regular), from typst-assets 0.15.1 | GUST Font License (LPPL 1.3c): `NewCMMath-GUST-FONT-LICENSE.txt` |
 | STIX Two Math 2.13, from CTAN (`fonts/stix2-otf`) | SIL OFL 1.1: `STIXTwoMath-OFL.txt` |
 
-Both stay: Postillae sets STIX Two by default and offers New Computer Modern.
+Both stay: a host picks one per equation (`MathFace`).
 
 ## Packages (`packages/<namespace>/<name>/<version>/`)
 

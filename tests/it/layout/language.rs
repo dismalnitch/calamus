@@ -1,4 +1,4 @@
-//! Language tags (tolege#218): the same character, drawn the way its language
+//! Language tags: the same character, drawn the way its language
 //! writes it. Han unification gives Japanese, Chinese and Korean one code
 //! point for what each writes a little differently, and a CJK font that
 //! covers them all picks the forms by language (OpenType's `locl`).
