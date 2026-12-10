@@ -28,6 +28,8 @@ let package = Package(
             name: "CalamusKit",
             dependencies: ["CalamusFFI"],
             path: "apple/Sources/CalamusKit",
+            // Calamus's own fonts (copies of fonts/), so a host bundles none.
+            resources: [.copy("Fonts")],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),

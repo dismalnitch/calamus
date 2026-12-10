@@ -29,12 +29,12 @@ struct CalamusGlyphStyle: OptionSet, Hashable {
 /// Any may be missing; its glyphs are then the regular face's, drawn
 /// slanted or thickened.
 nonisolated struct CalamusFaces {
-    var bold: (shaping: EditorFont, descriptor: CTFontDescriptor)?
-    var italic: (shaping: EditorFont, descriptor: CTFontDescriptor)?
-    var boldItalic: (shaping: EditorFont, descriptor: CTFontDescriptor)?
+    var bold: CalamusFont?
+    var italic: CalamusFont?
+    var boldItalic: CalamusFont?
 
     init(_ typeface: CalamusTypeface) {
-        func load(_ data: Data?) -> (shaping: EditorFont, descriptor: CTFontDescriptor)? {
+        func load(_ data: Data?) -> CalamusFont? {
             data.flatMap(CalamusFonts.font)
         }
         bold = load(typeface.bold)
