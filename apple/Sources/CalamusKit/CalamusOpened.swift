@@ -15,7 +15,7 @@ import CalamusFFI
 /// editor takes turns), so a host can keep it off the main thread.
 public nonisolated final class CalamusOpened: @unchecked Sendable {
     let editor: CalamusEditor?
-    let loaded: [(shaping: EditorFont, descriptor: CTFontDescriptor)]
+    let loaded: [CalamusFont]
     let faces: CalamusFaces
     let typeface: CalamusTypeface
     let document: Bool
