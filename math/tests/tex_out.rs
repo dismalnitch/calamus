@@ -152,6 +152,10 @@ fn chemfig_outside_the_common_part_says_so() {
         (r"\chemfig{@{a}A-B}", "named bonds"),
         (r"\chemfig{A-\charge{90=+}{B}}", r"`\charge`"),
         (r"\chemfig{*6(---}", "isn't closed"),
+        // These looped until memory ran out (a crash on an iPad).
+        (r"\chemfig{A[:30]-B}", "after a bond"),
+        (r"\chemfig{A-B[2]}", "after a bond"),
+        (r"\chemfig{*6(-=(-*5(-A[1]-B-))-=-=)}", "after a bond"),
     ] {
         let e = tex::to_typst(chemfig).unwrap_err();
         assert!(e.contains(says), "{chemfig}: {e}");

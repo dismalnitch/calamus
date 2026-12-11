@@ -166,6 +166,9 @@ impl Parser<'_> {
                 }
                 '?' => return Err("chemfig: hooks (`?`) aren't supported yet".into()),
                 '@' => return Err("chemfig: named bonds (`@{..}`) aren't supported yet".into()),
+                // Options go after a bond (`-[2]`) or at the very start; an
+                // atom stops at one, so reading on would never move.
+                '[' => return Err("chemfig: a `[..]` goes after a bond (`-[2]B`), not after an atom".into()),
                 _ => {
                     if let Some(i) = KINDS.iter().position(|(sign, _)| self.rest().starts_with(sign)) {
                         self.at += KINDS[i].0.len();
