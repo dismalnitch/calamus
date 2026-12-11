@@ -215,6 +215,8 @@ final class CalamusInkGesture: UIGestureRecognizer {
     struct Sample { let at: CGPoint; let pressure: Float; let time: TimeInterval }
     private(set) var samples: [Sample] = []
     private var taken = 0
+    /// The one touch that draws; any other is ignored, or ends the stroke.
+    private var tracked: UITouch?
 
     /// The samples since the last take.
     func take() -> [Sample] {
@@ -223,7 +225,7 @@ final class CalamusInkGesture: UIGestureRecognizer {
     }
 
     private func record(_ touches: Set<UITouch>, _ event: UIEvent) {
-        guard let touch = touches.first, let view else { return }
+        guard let touch = tracked, touches.contains(touch), let view else { return }
         for t in event.coalescedTouches(for: touch) ?? [touch] {
             let pressure: Float = t.type == .pencil && t.maximumPossibleForce > 0
                 ? Float(t.force / t.maximumPossibleForce) : 1
@@ -232,7 +234,16 @@ final class CalamusInkGesture: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard touches.count == 1, state == .possible else { state = .failed; return }
+        if state == .began || state == .changed {
+            // Under the Pencil, another touch is a resting hand: ignored.
+            if tracked?.type == .pencil { return }
+            // A second finger: it's a pinch or a scroll, not ink. The
+            // stroke under way is dropped (each finger had drawn a line).
+            state = .cancelled
+            return
+        }
+        guard touches.count == 1, state == .possible, let touch = touches.first else { state = .failed; return }
+        tracked = touch
         samples = []
         taken = 0
         record(touches, event)
@@ -240,17 +251,24 @@ final class CalamusInkGesture: UIGestureRecognizer {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let tracked, touches.contains(tracked) else { return }
         record(touches, event)
         state = .changed
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let tracked, touches.contains(tracked) else { return }
         record(touches, event)
         state = .ended
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         state = .cancelled
+    }
+
+    override func reset() {
+        super.reset()
+        tracked = nil
     }
 }
 
@@ -432,6 +450,11 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             if !fresh.isEmpty { _ = eraseAlong((erasing.last.map { [$0] } ?? []) + fresh) }
             fallthrough
         default:
+            // A cancelled wipe (a second finger came down) erases nothing.
+            if g.state == .cancelled {
+                erasedLeft = [:]
+                inkLayer.strokes = shownInk()
+            }
             writeErased()
             erasing = []
             liveInk.path = nil
