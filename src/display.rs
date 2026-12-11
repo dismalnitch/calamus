@@ -733,8 +733,9 @@ impl Display {
             let base = bidi::base(text);
             let levels = bidi::levels(text, &within);
             // Markdown's marks, in prose: bold and italic runs in their
-            // faces, markers and link text as they are.
-            let marked = matches!(kind, Kind::Text | Kind::Quote | Kind::Heading(_));
+            // faces, markers and link text as they are. An object's caption
+            // is prose too, and a clip's ends in the link back to its paper.
+            let marked = matches!(kind, Kind::Text | Kind::Quote | Kind::Heading(_) | Kind::Embed);
             let found = if marked { inline::spans(text) } else { Vec::new() };
             let first_span = spans.len();
             spans.extend(found.iter().map(|s| Span {
