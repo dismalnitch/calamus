@@ -13,6 +13,7 @@
 #if os(iOS)
 import CoreText
 import CalamusFFI
+import PencilKit
 import SwiftUI
 import UIKit
 
@@ -279,7 +280,7 @@ final class CalamusNoScribble: NSObject, UIScribbleInteractionDelegate {
     func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
 }
 
-final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
+final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, PKCanvasViewDelegate {
     static let size: CGFloat = 17
     static let lineHeight: CGFloat = 24
     /// The size its text is set at, and its lines' height: the
@@ -350,10 +351,8 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
 
     /// The strokes on the text, where their paragraphs are now.
     private var strokes: [InkStroke] = []
-    /// The stroke being drawn, in points, and when it began.
-    private var drawing: [InkPoint] = []
-    private var drawingSince: TimeInterval = 0
-    /// The stroke being drawn, shown as it's drawn.
+    /// The eraser's trail and the lasso, shown as they're drawn (the pen's
+    /// stroke is PencilKit's: `penCanvas`).
     private let liveInk = CAShapeLayer()
     /// The strokes, drawn over the text and into the margin beside it.
     private let inkLayer = CalamusInk.Layer()
@@ -369,6 +368,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         let text: [NSNumber] = (finger ? [UITouch.TouchType.indirectPointer] : [.direct, .indirectPointer])
             .map { NSNumber(value: $0.rawValue) }
         inkGesture.allowedTouchTypes = ink
+        penCanvas.drawingPolicy = finger ? .anyInput : .pencilOnly
         for g in gestureRecognizers ?? [] where g !== inkGesture { g.allowedTouchTypes = text }
     }
 
@@ -390,35 +390,146 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// The tool the touch began with.
     private var tool: CalamusInkTool = .pen
 
+    /// The pen's stroke is PencilKit's (`penCanvas`): drawn as it's drawn
+    /// with the platform's own ink, and kept as it was drawn. All this
+    /// gesture does for it is let go of the picked ink as the pen comes
+    /// down, and drop the stroke when a second finger does.
     private func pen(_ g: CalamusInkGesture) {
         switch g.state {
-        case .began:
-            clearInkSelection()
-            drawing = []
-            drawingSince = g.samples.first?.time ?? 0
-            fallthrough
-        case .changed:
-            drawing += g.take().map { InkPoint(x: $0.at.x, y: $0.at.y, pressure: $0.pressure, time: Float($0.time - drawingSince)) }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            liveInk.strokeColor = CalamusInk.color(CalamusStyle.inkShown(CalamusStyle.ink))
-            liveInk.lineWidth = CalamusStyle.inkWidth
-            liveInk.lineDashPattern = nil
-            liveInk.path = CalamusInk.path(stabiliseInk(points: drawing, radius: CalamusStyle.inkStability))
-            CATransaction.commit()
-        case .ended:
-            drawing += g.take().map { InkPoint(x: $0.at.x, y: $0.at.y, pressure: $0.pressure, time: Float($0.time - drawingSince)) }
-            let steady = stabiliseInk(points: drawing, radius: CalamusStyle.inkStability)
-            if let editor, editor.addStroke(points: steady, width: CalamusStyle.inkWidth, color: CalamusStyle.ink) != nil {
-                hasInk = true
-                reload()
-                inkChanged()
-            }
-            fallthrough
-        default:
-            drawing = []
-            liveInk.path = nil
+        case .began: clearInkSelection()
+        case .cancelled, .failed: cancelPen()
+        default: break
         }
+    }
+
+    // MARK: The pen (PencilKit)
+
+    /// PencilKit's canvas, over what of the text (and the margin beside it)
+    /// is on screen: as big as that and no bigger, since PencilKit draws
+    /// into one GPU surface its size, and a long text's is past what the
+    /// GPU can make (a magenta flash where the ink should be). Touches
+    /// reach it only while the pen is the tool.
+    private let penCanvas = PKCanvasView()
+    /// A stroke is under way: the canvas stays put till it's done.
+    private var penDrawing = false
+    /// The canvas is being cleared: not a stroke to keep.
+    private var clearingPen = false
+    /// The tool PencilKit was last given, as colour and width.
+    private var penTool: (UInt32, Double)?
+    private var scrollWatch: NSKeyValueObservation?
+
+    private func setUpPen() {
+        penCanvas.backgroundColor = .clear
+        penCanvas.isOpaque = false
+        penCanvas.isScrollEnabled = false
+        // PencilKit shifts colours for dark mode by its own rule; the
+        // host's (`CalamusStyle.inkShown`) is applied to the colour it's
+        // handed, so the stroke being drawn and the stroke kept match.
+        penCanvas.overrideUserInterfaceStyle = .light
+        penCanvas.delegate = self
+        insertSubview(penCanvas, at: 0)
+        // The ink gesture runs beside PencilKit's: it puts the keyboard
+        // away, brings the host's pen menu, and drops a stroke a second
+        // finger cancels.
+        inkGesture.delegate = self
+    }
+
+    /// The pen in hand gets PencilKit, in the pen's colour and width.
+    /// Asked as a touch is hit-tested, before it lands.
+    private func preparePen() {
+        let drawing = CalamusPen.tool == .pen
+        if penCanvas.isUserInteractionEnabled != drawing { penCanvas.isUserInteractionEnabled = drawing }
+        guard drawing else { return }
+        let want = (CalamusStyle.inkShown(CalamusStyle.ink), CalamusStyle.inkWidth)
+        guard penTool.map({ $0 != want }) ?? true else { return }
+        penTool = want
+        penCanvas.tool = PKInkingTool(.monoline, color: UIColor(cgColor: CalamusInk.color(want.0)), width: want.1)
+    }
+
+    /// The pen's canvas over what's on screen of the text and its margin,
+    /// and a margin round that.
+    private func fitPen() {
+        guard !penDrawing else { return }
+        let area = bounds.insetBy(dx: -CalamusStyle.inkMargin, dy: 0)
+        var seen = area
+        if let scroll = enclosingScroll {
+            seen = scroll.convert(scroll.bounds, to: self).insetBy(dx: -160, dy: -160).intersection(area)
+        } else if let window {
+            seen = window.convert(window.bounds, to: self).insetBy(dx: -160, dy: -160).intersection(area)
+        }
+        if seen.isNull || seen.isEmpty { seen = CGRect(x: 0, y: 0, width: 1, height: 1) }
+        let frame = seen.integral
+        if penCanvas.frame != frame { penCanvas.frame = frame }
+    }
+
+    private var enclosingScroll: UIScrollView? {
+        var v = superview
+        while let s = v { if let scroll = s as? UIScrollView { return scroll }; v = s.superview }
+        return nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        scrollWatch = enclosingScroll?.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.fitPen() }
+        }
+        fitPen()
+    }
+
+    /// A second finger came down: the stroke under way is dropped.
+    private func cancelPen() {
+        let g = penCanvas.drawingGestureRecognizer
+        g.isEnabled = false
+        g.isEnabled = true
+    }
+
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        penDrawing = true
+    }
+
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        // Moved on the next turn of the run loop: the stroke just finished
+        // may not have been handed over yet, and it's placed by where the
+        // canvas was when it was drawn.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.penDrawing = false
+            self.fitPen()
+        }
+    }
+
+    /// A stroke finished: it goes on the text as PencilKit drew it, at the
+    /// width PencilKit drew it (`CalamusPencil`: not the pen's width, nor
+    /// its points' size), and PencilKit lets go of it in the same
+    /// frame, so nothing blinks or changes as the pen lifts.
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        guard !clearingPen, !canvasView.drawing.strokes.isEmpty else { return }
+        var added = false
+        if let editor {
+            for s in canvasView.drawing.strokes {
+                let (points, width) = penStroke(s)
+                if !points.isEmpty, editor.addStroke(points: points, width: width, color: CalamusStyle.ink) != nil { added = true }
+            }
+        }
+        if added {
+            hasInk = true
+            reload()
+        }
+        clearingPen = true
+        canvasView.drawing = PKDrawing()
+        clearingPen = false
+        if added { inkChanged() }
+    }
+
+    /// A PencilKit stroke in the text's points, and how wide it was drawn.
+    private func penStroke(_ s: PKStroke) -> ([InkPoint], Double) {
+        let corner = penCanvas.frame.origin
+        let points = s.path.interpolatedPoints(by: .distance(1.5)).map { p -> InkPoint in
+            let at = p.location.applying(s.transform)
+            return InkPoint(x: at.x + corner.x, y: at.y + corner.y,
+                            pressure: Float(min(max(p.force, 0), 1)), time: Float(p.timeOffset))
+        }
+        return (points, CalamusPencil.drawnWidth(of: s))
     }
 
     // MARK: Erasers
@@ -1110,6 +1221,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
             view.inkLayer.redraw()
         }
         addGestureRecognizer(inkGesture)
+        setUpPen()
         routeTouches()
         sideFlag.isHidden = true
         sideFlag.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(flipSide)))
@@ -1191,6 +1303,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         editor?.setWidth(width: Double(bounds.width))
         inkLayer.fit(bounds, scale: traitCollection.displayScale)
+        fitPen()
         reload()
         // Set at its own width, the paragraphs may sit somewhere else.
         reportBlocks()
@@ -1199,6 +1312,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// Ink can start in the margin beside the text (a bar beside some
     /// lines), so the view takes touches a little past its sides.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        preparePen()
         if bounds.insetBy(dx: -CalamusStyle.inkMargin, dy: 0).contains(point) { return true }
         // Ink drawn past the text (an underline under its last line, say)
         // still takes a touch on it, and picked ink's box and handles do.
