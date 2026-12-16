@@ -437,7 +437,17 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         touched()
     }
 
-    @objc private func staysPutChanged() {
+    /// Settings change on any thread (CoreML registers its defaults off
+    /// the main one as a model loads): handled on the main one.
+    @objc nonisolated private func staysPutChanged() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { settingsChanged() }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.settingsChanged() }
+        }
+    }
+
+    private func settingsChanged() {
         guard let editor, editor.staysPut() != CalamusSettings.cursorStaysPut.isOn else { return }
         editor.setStaysPut(on: CalamusSettings.cursorStaysPut.isOn)
         needsDisplay = true
