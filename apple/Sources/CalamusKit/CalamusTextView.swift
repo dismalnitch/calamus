@@ -1479,7 +1479,17 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         ])
     }
 
-    @objc private func staysPutChanged() {
+    /// Settings change on any thread (CoreML registers its defaults off
+    /// the main one as a model loads): handled on the main one.
+    @objc nonisolated private func staysPutChanged() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { settingsChanged() }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.settingsChanged() }
+        }
+    }
+
+    private func settingsChanged() {
         // Any setting may have changed: Draw with Finger decides who draws.
         routeTouches()
         guard let editor, editor.staysPut() != Self.staysPut else { return }
