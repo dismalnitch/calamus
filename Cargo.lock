@@ -857,6 +857,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "currens"
+version = "0.1.0"
+source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
+dependencies = [
+ "mamre",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "daachorse"
 version = "3.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2193,25 +2203,15 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 [[package]]
 name = "mamre"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=1c5dd51#1c5dd5108bf1272315ad3b9a46360ca10ce71731"
+source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
 dependencies = [
  "arrayvec",
 ]
 
 [[package]]
-name = "mamre-egg-walker"
-version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=1c5dd51#1c5dd5108bf1272315ad3b9a46360ca10ce71731"
-dependencies = [
- "mamre",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "mamre-rope"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=1c5dd51#1c5dd5108bf1272315ad3b9a46360ca10ce71731"
+source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
 dependencies = [
  "arrayvec",
  "mamre",
@@ -2222,10 +2222,10 @@ dependencies = [
 [[package]]
 name = "mamre-text"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=1c5dd51#1c5dd5108bf1272315ad3b9a46360ca10ce71731"
+source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
 dependencies = [
+ "currens",
  "mamre",
- "mamre-egg-walker",
  "mamre-rope",
 ]
 
