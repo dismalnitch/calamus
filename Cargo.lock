@@ -859,7 +859,7 @@ dependencies = [
 [[package]]
 name = "currens"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
+source = "git+https://github.com/dismalnitch/mamre?rev=b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10#b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10"
 dependencies = [
  "mamre",
  "serde",
@@ -2203,7 +2203,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 [[package]]
 name = "mamre"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
+source = "git+https://github.com/dismalnitch/mamre?rev=b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10#b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10"
 dependencies = [
  "arrayvec",
 ]
@@ -2211,7 +2211,7 @@ dependencies = [
 [[package]]
 name = "mamre-rope"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
+source = "git+https://github.com/dismalnitch/mamre?rev=b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10#b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10"
 dependencies = [
  "arrayvec",
  "mamre",
@@ -2222,7 +2222,7 @@ dependencies = [
 [[package]]
 name = "mamre-text"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=e6c810d0536a8c277362e1e5ad68089d63938fe5#e6c810d0536a8c277362e1e5ad68089d63938fe5"
+source = "git+https://github.com/dismalnitch/mamre?rev=b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10#b8c6f0cdd0d09bf81f4cb54cf24763e8780fce10"
 dependencies = [
  "currens",
  "mamre",
