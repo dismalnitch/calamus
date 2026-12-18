@@ -228,6 +228,98 @@ impl Editor {
         editor
     }
 
+    /// An editor over a buffer opened already ([`Buffer::open_to_append`],
+    /// say), whose history is the text: nothing is brought to a text from
+    /// elsewhere, as [`Editor::open`] does. Taken back by
+    /// [`Editor::into_buffer`].
+    pub fn over_buffer(
+        buffer: Buffer,
+        font: Arc<Font>,
+        fallback: Vec<Arc<Font>>,
+        size: i64,
+        line_height: i64,
+        width: i64,
+    ) -> Self {
+        let mut editor = Self::over(buffer, font, fallback, size, line_height, width);
+        editor.buffer.begin(step::SETUP, false);
+        editor.buffer.ink_set();
+        editor.layout();
+        editor.buffer.end();
+        editor
+    }
+
+    /// The buffer, once the editor's done with it: its text and history as
+    /// the editor left them, with no step open.
+    pub fn into_buffer(mut self) -> Buffer {
+        self.buffer.let_go();
+        self.buffer.end();
+        self.buffer
+    }
+
+    /// What to append to the text's file: see [`Buffer::append`].
+    pub fn append(&mut self, snapshot: bool) -> Vec<u8> {
+        self.buffer.append(snapshot)
+    }
+
+    /// What this replica has, for another replica: see [`Buffer::hello`].
+    pub fn hello(&self) -> Vec<u8> {
+        self.buffer.hello()
+    }
+
+    /// Takes a message from another replica, and shows what it changed:
+    /// the text set again, the selection carried along with the text
+    /// around it (their typing before the cursor pushes it on; their
+    /// deleting the selected text leaves the cursor where it was). Their
+    /// edits are never in the writer's steps, so undo here doesn't take
+    /// them back. What to send back.
+    pub fn receive(&mut self, message: &[u8]) -> Result<Vec<Vec<u8>>, BufferError> {
+        let (reply, changes) = self.buffer.receive(message)?;
+        if !changes.is_empty() {
+            self.after_theirs(&changes);
+        }
+        Ok(reply)
+    }
+
+    /// Shows another replica's changes: as [`Editor::after`], but the
+    /// selection is carried through them rather than moved to them.
+    fn after_theirs(&mut self, changes: &Changes) {
+        let (mut start, mut end) = (self.selection.start, self.selection.end);
+        for edit in &changes.edits {
+            match edit {
+                Edit::Insert { at, text } => {
+                    // At the cursor, theirs goes after it: the writer's
+                    // place doesn't move under them.
+                    if *at < start {
+                        start += text.len();
+                    }
+                    if *at < end {
+                        end += text.len();
+                    }
+                }
+                Edit::Delete { range } => {
+                    let through = |p: usize| {
+                        if p >= range.end {
+                            p - (range.end - range.start)
+                        } else if p > range.start {
+                            range.start
+                        } else {
+                            p
+                        }
+                    };
+                    start = through(start);
+                    end = through(end);
+                }
+                _ => {}
+            }
+        }
+        // Their edit may have split a run of the writer's typing: the next
+        // keystroke starts a step of its own.
+        self.typed_to = None;
+        self.marked = None;
+        self.layout();
+        self.set_selection(Range { start, end });
+    }
+
     /// The editor's whole history, to keep beside its text: every edit,
     /// and the isolates. [`Editor::open`] takes it.
     pub fn history(&mut self) -> Vec<u8> {

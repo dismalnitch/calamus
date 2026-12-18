@@ -253,6 +253,11 @@ uint64_t uniffi_calamus_ffi_fn_clone_calamuseditor(uint64_t handle, RustCallStat
 void uniffi_calamus_ffi_fn_free_calamuseditor(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSEDITOR_ATTACH
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSEDITOR_ATTACH
+uint64_t uniffi_calamus_ffi_fn_constructor_calamuseditor_attach(uint64_t text, uint64_t font, RustBuffer fallback, double size, double line_height, double width, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSEDITOR_NEW
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSEDITOR_NEW
 uint64_t uniffi_calamus_ffi_fn_constructor_calamuseditor_new(RustBuffer text, uint64_t font, RustBuffer fallback, double size, double line_height, double width, RustCallStatus *_Nonnull out_status
@@ -636,6 +641,56 @@ void uniffi_calamus_ffi_fn_free_editorfont(uint64_t handle, RustCallStatus *_Non
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_EDITORFONT_NEW
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_EDITORFONT_NEW
 uint64_t uniffi_calamus_ffi_fn_constructor_editorfont_new(RustBuffer data, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CLONE_CALAMUSTEXT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CLONE_CALAMUSTEXT
+uint64_t uniffi_calamus_ffi_fn_clone_calamustext(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FREE_CALAMUSTEXT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FREE_CALAMUSTEXT
+void uniffi_calamus_ffi_fn_free_calamustext(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_NEW
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_NEW
+uint64_t uniffi_calamus_ffi_fn_constructor_calamustext_new(RustBuffer writer, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_OPEN
+uint64_t uniffi_calamus_ffi_fn_constructor_calamustext_open(RustBuffer history, RustBuffer writer, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_APPEND
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_APPEND
+RustBuffer uniffi_calamus_ffi_fn_method_calamustext_append(uint64_t ptr, int8_t snapshot, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_GOOD_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_GOOD_BYTES
+uint64_t uniffi_calamus_ffi_fn_method_calamustext_good_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_HELLO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_HELLO
+RustBuffer uniffi_calamus_ffi_fn_method_calamustext_hello(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_HISTORY
+RustBuffer uniffi_calamus_ffi_fn_method_calamustext_history(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_RECEIVE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_RECEIVE
+RustBuffer uniffi_calamus_ffi_fn_method_calamustext_receive(uint64_t ptr, RustBuffer message, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_TEXT
+RustBuffer uniffi_calamus_ffi_fn_method_calamustext_text(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_FUNC_STABILISE_INK
@@ -1385,6 +1440,48 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamuseditor_unmark_text(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_APPEND
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_APPEND
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_append(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_GOOD_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_GOOD_BYTES
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_good_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_HELLO
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_HELLO
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_hello(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_HISTORY
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_RECEIVE
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_RECEIVE
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_receive(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_TEXT
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSEDITOR_ATTACH
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSEDITOR_ATTACH
+uint16_t uniffi_calamus_ffi_checksum_constructor_calamuseditor_attach(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSEDITOR_NEW
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSEDITOR_NEW
 uint16_t uniffi_calamus_ffi_checksum_constructor_calamuseditor_new(void
@@ -1400,6 +1497,18 @@ uint16_t uniffi_calamus_ffi_checksum_constructor_calamuseditor_open(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_EDITORFONT_NEW
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_EDITORFONT_NEW
 uint16_t uniffi_calamus_ffi_checksum_constructor_editorfont_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSTEXT_NEW
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSTEXT_NEW
+uint16_t uniffi_calamus_ffi_checksum_constructor_calamustext_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSTEXT_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_CONSTRUCTOR_CALAMUSTEXT_OPEN
+uint16_t uniffi_calamus_ffi_checksum_constructor_calamustext_open(void
     
 );
 #endif

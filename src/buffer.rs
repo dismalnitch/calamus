@@ -101,6 +101,8 @@ pub enum BufferError {
     /// The paragraph has no line break before it to carry a kind: it's
     /// the text before the first one.
     NoBreak,
+    /// Bytes from another replica that aren't a message of mamre's.
+    NotAMessage,
 }
 
 impl fmt::Display for BufferError {
@@ -122,6 +124,7 @@ impl fmt::Display for BufferError {
             BufferError::CrossesIsolate => write!(f, "the range takes part of an isolate"),
             BufferError::NoSuchSection => write!(f, "no such section"),
             BufferError::NoBreak => write!(f, "the paragraph has no line break before it"),
+            BufferError::NotAMessage => write!(f, "not a message from another replica"),
         }
     }
 }
@@ -409,6 +412,44 @@ impl Buffer {
             .move_text(range.start..range.end, to)
             .map(|_| ())
             .map_err(|_| BufferError::RangeOutOfBounds { at: range.start, end: range.end, len: self.len() })
+    }
+
+    /// [`Buffer::open`], to keep by appending to its file
+    /// ([`Buffer::append`]): the buffer, and how many of the history's
+    /// bytes are good. A save cut off by a crash leaves bytes after them
+    /// that opening never reads past: cut the file back to them before
+    /// appending, or what's appended is lost.
+    pub fn open_to_append(writer: &str, history: &[u8]) -> Option<(Self, usize)> {
+        Text::open_to_append(writer, history).ok().map(|(t, good)| (Self::over(t), good))
+    }
+
+    /// What to append to the file the buffer was opened from, or last kept
+    /// in: its history since, and with `snapshot` the text as it is now
+    /// (see mamre's `Text::append`). Without a snapshot it costs only what
+    /// changed; take one now and then, such as when the text is closed, so
+    /// opening stays quick. A buffer with no file yet gives a whole one.
+    pub fn append(&mut self, snapshot: bool) -> Vec<u8> {
+        self.text.append(snapshot)
+    }
+
+    // Another replica's edits
+
+    /// What this replica has, for another replica to answer with what it
+    /// lacks.
+    pub fn hello(&self) -> Vec<u8> {
+        self.text.hello()
+    }
+
+    /// Takes a message from another replica (a hello, or edits): what to
+    /// send back, and what changed here. Their edits come in as they are,
+    /// beside any step open here, which stays open: they're never part
+    /// of the writer's steps, so never undone here.
+    pub fn receive(&mut self, message: &[u8]) -> Result<(Vec<Vec<u8>>, Changes), BufferError> {
+        let got = self.text.receive(message).map_err(|_| BufferError::NotAMessage)?;
+        if self.ink.is_none() {
+            self.ink = self.find_ink();
+        }
+        Ok((got.reply, got.changes))
     }
 
     fn over(text: Text) -> Self {
