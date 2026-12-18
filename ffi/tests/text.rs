@@ -32,7 +32,7 @@ fn sync(a: &CalamusText, b: &CalamusText) {
 
 #[test]
 fn an_attached_editor_edits_the_text_itself() {
-    let text = CalamusText::new("ana@1".into());
+    let text = CalamusText::new("ana@1".into(), String::new());
     let e = attach(&text);
     e.replace(r(0, 0), "one".into());
     assert_eq!(text.text(), "one", "no copy between the editor and the text");
@@ -47,7 +47,7 @@ fn an_attached_editor_edits_the_text_itself() {
 
 #[test]
 fn another_replicas_edits_show_in_the_open_editor() {
-    let a = CalamusText::new("ana@1".into());
+    let a = CalamusText::new("ana@1".into(), String::new());
     let ea = attach(&a);
     ea.replace(r(0, 0), "one".into());
     let b = CalamusText::open(a.append(true), "bo@1".into()).unwrap();
@@ -63,7 +63,7 @@ fn another_replicas_edits_show_in_the_open_editor() {
 
 #[test]
 fn two_editors_on_one_text_share_it() {
-    let text = CalamusText::new("ana@1".into());
+    let text = CalamusText::new("ana@1".into(), String::new());
     let first = attach(&text);
     let second = attach(&text);
     first.replace(r(0, 0), "one".into());
@@ -76,7 +76,7 @@ fn two_editors_on_one_text_share_it() {
 
 #[test]
 fn a_file_cut_off_says_where_it_was_good() {
-    let text = CalamusText::new("ana@1".into());
+    let text = CalamusText::new("ana@1".into(), String::new());
     let e = attach(&text);
     e.replace(r(0, 0), "one".into());
     let mut file = text.append(true);
@@ -88,4 +88,14 @@ fn a_file_cut_off_says_where_it_was_good() {
     assert_eq!(back.good_bytes(), good as u64);
     assert_eq!(back.text(), "one");
     assert!(CalamusText::open(b"nonsense".to_vec(), "x".into()).is_err());
+}
+
+#[test]
+fn a_new_text_can_start_with_words_that_arent_undone() {
+    let text = CalamusText::new("ana@1".into(), "\nkept elsewhere".into());
+    let e = attach(&text);
+    assert_eq!(e.text(), "\nkept elsewhere");
+    assert!(!e.undo(), "setting the words up isn't the writer's to undo");
+    let back = CalamusText::open(text.append(false), "ana@2".into()).unwrap();
+    assert_eq!(back.text(), "\nkept elsewhere");
 }

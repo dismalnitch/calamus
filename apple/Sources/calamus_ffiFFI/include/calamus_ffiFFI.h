@@ -655,7 +655,7 @@ void uniffi_calamus_ffi_fn_free_calamustext(uint64_t handle, RustCallStatus *_No
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_NEW
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_NEW
-uint64_t uniffi_calamus_ffi_fn_constructor_calamustext_new(RustBuffer writer, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_calamus_ffi_fn_constructor_calamustext_new(RustBuffer writer, RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_CONSTRUCTOR_CALAMUSTEXT_OPEN

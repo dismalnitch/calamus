@@ -2315,16 +2315,19 @@ open class CalamusText: CalamusTextProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_calamus_ffi_fn_clone_calamustext(self.handle, $0) }
     }
     /**
-     * A text no one has written yet, by `writer`: a name no other replica
-     * of any text uses (the host's person, and something of this opening's
-     * own).
+     * A text with no history yet, holding `text` (where the host kept
+     * its words before it had a history, or nothing), to be edited by
+     * `writer`: a name no other replica of any text uses (the host's
+     * person, and something of this opening's own). The words are set up,
+     * not typed: not the writer's to undo.
      */
-public convenience init(writer: String) {
+public convenience init(writer: String, text: String) {
     let handle =
         try! rustCall() {
         uniffiCallStatus in
     uniffi_calamus_ffi_fn_constructor_calamustext_new(
-        FfiConverterString.lower(writer),uniffiCallStatus
+        FfiConverterString.lower(writer),
+        FfiConverterString.lower(text),uniffiCallStatus
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -6085,7 +6088,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_constructor_editorfont_new() != 33838) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_calamus_ffi_checksum_constructor_calamustext_new() != 41827) {
+    if (uniffi_calamus_ffi_checksum_constructor_calamustext_new() != 13538) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_constructor_calamustext_open() != 53897) {

@@ -53,12 +53,20 @@ impl Open {
 
 #[uniffi::export]
 impl CalamusText {
-    /// A text no one has written yet, by `writer`: a name no other replica
-    /// of any text uses (the host's person, and something of this opening's
-    /// own).
+    /// A text with no history yet, holding `text` (where the host kept
+    /// its words before it had a history, or nothing), to be edited by
+    /// `writer`: a name no other replica of any text uses (the host's
+    /// person, and something of this opening's own). The words are set up,
+    /// not typed: not the writer's to undo.
     #[uniffi::constructor]
-    pub fn new(writer: String) -> Arc<Self> {
-        Arc::new(CalamusText { open: Mutex::new(Open::Alone(Box::new(Buffer::with_writer(&writer)))), good: 0 })
+    pub fn new(writer: String, text: String) -> Arc<Self> {
+        let mut buffer = Buffer::with_writer(&writer);
+        if !text.is_empty() {
+            buffer.begin(calamus::buffer::step::SETUP, false);
+            buffer.insert(0, &text).expect("the start of an empty buffer");
+            buffer.end();
+        }
+        Arc::new(CalamusText { open: Mutex::new(Open::Alone(Box::new(buffer))), good: 0 })
     }
 
     /// A text from its file (its history), to be edited by `writer` (as
