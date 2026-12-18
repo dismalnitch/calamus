@@ -390,3 +390,16 @@ fn an_underline_whose_words_wrap_is_cut_into_a_piece_for_each_line() {
     e.set_width(1000 * PT);
     assert_eq!(e.strokes().len(), 1);
 }
+
+#[test]
+fn a_text_no_editor_shows_gives_its_ink_as_the_editor_would() {
+    let mut e = editor("one\ntwo\nthree", 300);
+    e.add_stroke(stroke_on_line(&e, 1)).unwrap();
+    e.add_stroke(stroke_on_line(&e, 2)).unwrap();
+    e.replace(r(0, 0), "zero\n");
+    assert_eq!(e.stroke_count(), 2);
+    let from_editor = e.ink();
+    let buffer = e.into_buffer();
+    assert_eq!(calamus::editor::stroke_count_of(&buffer), 2);
+    assert_eq!(calamus::editor::ink_of(&buffer), from_editor, "the same bytes, where its text is now");
+}

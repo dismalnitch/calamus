@@ -114,6 +114,26 @@ impl CalamusText {
         }
     }
 
+    /// The strokes on the text, as bytes: what `CalamusEditor.ink` gives,
+    /// for what reads them outside the history (a copy beside it). Strokes
+    /// whose text is gone aren't in it.
+    pub fn ink(&self) -> Vec<u8> {
+        match &*self.lock() {
+            Open::Alone(b) => calamus::editor::ink_of(b),
+            Open::Shown { editor, .. } => editor.ink(),
+            Open::Moving => unreachable!("never seen outside a call"),
+        }
+    }
+
+    /// How many strokes the text has (whose text is there).
+    pub fn strokes(&self) -> u32 {
+        match &*self.lock() {
+            Open::Alone(b) => calamus::editor::stroke_count_of(b) as u32,
+            Open::Shown { editor, .. } => editor.stroke_count() as u32,
+            Open::Moving => unreachable!("never seen outside a call"),
+        }
+    }
+
     /// What this replica has, for another to answer with what it lacks.
     pub fn hello(&self) -> Vec<u8> {
         match &*self.lock() {

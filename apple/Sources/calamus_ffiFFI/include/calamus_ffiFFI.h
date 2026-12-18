@@ -683,9 +683,19 @@ RustBuffer uniffi_calamus_ffi_fn_method_calamustext_hello(uint64_t ptr, RustCall
 RustBuffer uniffi_calamus_ffi_fn_method_calamustext_history(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_INK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_INK
+RustBuffer uniffi_calamus_ffi_fn_method_calamustext_ink(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_RECEIVE
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_RECEIVE
 RustBuffer uniffi_calamus_ffi_fn_method_calamustext_receive(uint64_t ptr, RustBuffer message, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_STROKES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_STROKES
+uint32_t uniffi_calamus_ffi_fn_method_calamustext_strokes(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_FN_METHOD_CALAMUSTEXT_TEXT
@@ -1464,9 +1474,21 @@ uint16_t uniffi_calamus_ffi_checksum_method_calamustext_history(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_INK
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_INK
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_ink(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_RECEIVE
 #define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_RECEIVE
 uint16_t uniffi_calamus_ffi_checksum_method_calamustext_receive(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_STROKES
+#define UNIFFI_FFIDEF_UNIFFI_CALAMUS_FFI_CHECKSUM_METHOD_CALAMUSTEXT_STROKES
+uint16_t uniffi_calamus_ffi_checksum_method_calamustext_strokes(void
     
 );
 #endif

@@ -2259,12 +2259,24 @@ public protocol CalamusTextProtocol: AnyObject, Sendable {
     func history()  -> Data
     
     /**
+     * The strokes on the text, as bytes: what `CalamusEditor.ink` gives,
+     * for what reads them outside the history (a copy beside it). Strokes
+     * whose text is gone aren't in it.
+     */
+    func ink()  -> Data
+    
+    /**
      * Takes a message from another replica (its hello, or its edits):
      * what to send back to it. Its edits show at once in an editor that
      * has the text, carrying the cursor with the text around it, and are
      * never the writer's to undo.
      */
     func receive(message: Data) throws  -> [Data]
+    
+    /**
+     * How many strokes the text has (whose text is there).
+     */
+    func strokes()  -> UInt32
     
     /**
      * The text as it is now.
@@ -2417,6 +2429,20 @@ open func history() -> Data  {
 }
     
     /**
+     * The strokes on the text, as bytes: what `CalamusEditor.ink` gives,
+     * for what reads them outside the history (a copy beside it). Strokes
+     * whose text is gone aren't in it.
+     */
+open func ink() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_ink(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Takes a message from another replica (its hello, or its edits):
      * what to send back to it. Its edits show at once in an editor that
      * has the text, carrying the cursor with the text around it, and are
@@ -2428,6 +2454,18 @@ open func receive(message: Data)throws  -> [Data]  {
     uniffi_calamus_ffi_fn_method_calamustext_receive(
             self.uniffiCloneHandle(),
         FfiConverterData.lower(message),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * How many strokes the text has (whose text is there).
+     */
+open func strokes() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_strokes(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -6070,7 +6108,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamustext_history() != 7532) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_ink() != 55772) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_method_calamustext_receive() != 39020) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_strokes() != 40509) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_method_calamustext_text() != 9192) {

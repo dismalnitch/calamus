@@ -623,6 +623,12 @@ impl Editor {
         ink::save(&saved)
     }
 
+    /// How many strokes there are whose text is there (or that are on no
+    /// text).
+    pub fn stroke_count(&self) -> usize {
+        self.marks.iter().filter(|m| self.mark_range(m).is_some()).count()
+    }
+
     /// Strokes kept beside the history ([`Editor::ink`]), for a text whose
     /// history has none: each is pinned where its was, once, as setting up
     /// (never undone). A history with strokes of its own keeps them, and
@@ -2110,6 +2116,45 @@ fn line_ends(text: &str) -> std::borrow::Cow<'_, str> {
     } else {
         text.into()
     }
+}
+
+/// A buffer's strokes as bytes, as [`Editor::ink`] gives them, for a
+/// text no editor shows: numbered from 1 in order, oldest first, since ids are an
+/// editor's. Strokes whose text is gone aren't kept.
+pub fn ink_of(buffer: &Buffer) -> Vec<u8> {
+    let mut saved = Vec::new();
+    for (key, span) in buffer.strokes() {
+        let Some(read) = ink::from_fields(|k| buffer.field(key, k)) else { continue };
+        let beside = match buffer.field(key, "beside") {
+            Some(Value::Int(b)) => b,
+            _ => 0,
+        };
+        let (start, end) = match span {
+            None => (0, 0),
+            Some(None) => continue,
+            Some(Some(r)) => {
+                let start = r.start + usize::from(beside & BREAK_BEFORE != 0);
+                let end = r.end - usize::from(beside & BREAK_AFTER != 0);
+                (start, end.max(start))
+            }
+        };
+        saved.push(Saved {
+            id: saved.len() as u64 + 1,
+            start,
+            end,
+            stroke: read.stroke,
+            binding: read.binding,
+            shape: read.shape,
+            confidence: read.confidence,
+            reference: read.reference,
+        });
+    }
+    ink::save(&saved)
+}
+
+/// How many of a buffer's strokes have their text there (or are on none).
+pub fn stroke_count_of(buffer: &Buffer) -> usize {
+    buffer.strokes().into_iter().filter(|(_, span)| !matches!(span, Some(None))).count()
 }
 
 #[cfg(test)]
