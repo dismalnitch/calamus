@@ -218,6 +218,8 @@ final class CalamusInkGesture: UIGestureRecognizer {
     private var taken = 0
     /// The one touch that draws; any other is ignored, or ends the stroke.
     private var tracked: UITouch?
+    /// What drew the stroke: a Pencil, or a finger (with Draw with Finger on).
+    private(set) var touchType: UITouch.TouchType?
 
     /// The samples since the last take.
     func take() -> [Sample] {
@@ -245,6 +247,7 @@ final class CalamusInkGesture: UIGestureRecognizer {
         }
         guard touches.count == 1, state == .possible, let touch = touches.first else { state = .failed; return }
         tracked = touch
+        touchType = touch.type
         samples = []
         taken = 0
         record(touches, event)
@@ -373,11 +376,15 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         // draws: it takes what the ink does.
         let drawing = penCanvas.drawingGestureRecognizer
         drawing.allowedTouchTypes = ink
-        for g in gestureRecognizers ?? [] where g !== inkGesture && g !== drawing { g.allowedTouchTypes = text }
+        fingerHold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        fingerHold.isEnabled = finger
+        if !finger { settleTaps() }
+        for g in gestureRecognizers ?? [] where g !== inkGesture && g !== drawing && g !== fingerHold { g.allowedTouchTypes = text }
     }
 
     @objc private func inked(_ g: CalamusInkGesture) {
         if g.state == .began {
+            fingerDrawing = g.touchType == .direct
             tool = CalamusPen.tool
             // Picking up the pen puts the keyboard away, and brings the
             // host's pen menu.
@@ -485,6 +492,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { settleTaps() }
         scrollWatch = enclosingScroll?.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.fitPen() }
         }
@@ -523,6 +531,10 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         if let editor {
             for s in canvasView.drawing.strokes {
                 let (points, width) = penStroke(s)
+                if fingerDrawing, Self.isTap(points) {
+                    fingerTapped(points, width: width)
+                    continue
+                }
                 if !points.isEmpty, editor.addStroke(points: points, width: width, color: CalamusStyle.ink) != nil { added = true }
             }
         }
@@ -545,6 +557,141 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
                             pressure: Float(min(max(p.force, 0), 1)), time: Float(p.timeOffset))
         }
         return (points, CalamusPencil.drawnWidth(of: s))
+    }
+
+    // MARK: A finger that draws, back to the text
+
+    // With Draw with Finger on, a finger draws, and goes to the text when
+    // what it does can't be ink: held still (the cursor, then a drag
+    // selects), tapped twice in one spot on words with no ink near (the
+    // word), or tapped three times or more, fast, over text (the cursor:
+    // someone trying to get there). A tap's dot waits `tapWindow` before
+    // it's kept, so taps that turn out to be the text's leave nothing in
+    // the text's history.
+
+    /// The stroke under way was drawn with a finger.
+    private var fingerDrawing = false
+    private lazy var fingerHold = UILongPressGestureRecognizer(target: self, action: #selector(fingerHeld(_:)))
+    /// Where a held finger first put the cursor: a drag selects from it.
+    private var holdAnchor: UITextPosition?
+    /// The finger's recent taps, drawn but not yet kept.
+    private var fingerTaps: [(at: CGPoint, points: [InkPoint], width: Double)] = []
+    /// Those taps' dots, shown while they wait.
+    private let tapDots = CAShapeLayer()
+    private var tapsTimer: Timer?
+
+    /// How long a finger holds still to go to the text, and how still.
+    static let holdFor: TimeInterval = 0.5
+    static let holdStill: CGFloat = 6
+    /// Taps closer together than this in time are one run of taps.
+    static let tapWindow: TimeInterval = 0.4
+    /// A tap: a stroke this small, this quick.
+    static let tapSize: CGFloat = 8
+    static let tapTime: Float = 0.3
+    /// Two taps this close are in one spot; no ink this near, for a word.
+    static let tapSpot: CGFloat = 12
+    static let inkNear: CGFloat = 30
+    /// Angry taps land this close to the first.
+    static let angrySpread: CGFloat = 30
+
+    static func isTap(_ points: [InkPoint]) -> Bool {
+        guard let first = points.first else { return false }
+        let xs = points.map(\.x), ys = points.map(\.y)
+        let size = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
+        return CGFloat(size) < tapSize && (points.last?.time ?? 0) - first.time < tapTime
+    }
+
+    @objc private func fingerHeld(_ g: UILongPressGestureRecognizer) {
+        let at = g.location(in: self)
+        switch g.state {
+        case .began:
+            // The dot the finger started is dropped.
+            cancelPen()
+            settleTaps(keep: false)
+            guard let p = closestPosition(to: at) else { return }
+            _ = becomeFirstResponder()
+            holdAnchor = p
+            selectedTextRange = textRange(from: p, to: p)
+        case .changed:
+            guard let a = holdAnchor, let p = closestPosition(to: at) else { return }
+            selectedTextRange = compare(a, to: p) == .orderedDescending ? textRange(from: p, to: a) : textRange(from: a, to: p)
+        default:
+            holdAnchor = nil
+        }
+    }
+
+    /// On a line of words, not in the margin or past a line's end.
+    private func overText(_ point: CGPoint) -> Bool {
+        guard let p = closestPosition(to: point) else { return false }
+        let caret = caretRect(for: p)
+        return abs(point.y - caret.midY) <= caret.height / 2 + 4 && abs(point.x - caret.minX) <= max(caret.height, 16)
+    }
+
+    private func fingerTapped(_ points: [InkPoint], width: Double) {
+        let at = CGPoint(x: CGFloat(points.map(\.x).reduce(0, +)) / CGFloat(points.count),
+                         y: CGFloat(points.map(\.y).reduce(0, +)) / CGFloat(points.count))
+        fingerTaps.append((at, points, width))
+        let spots = fingerTaps.map(\.at)
+        let first = spots[0]
+        if spots.count >= 3, overText(at), spots.allSatisfy({ hypot($0.x - first.x, $0.y - first.y) < Self.angrySpread }),
+           !Self.isRow(spots) {
+            settleTaps(keep: false)
+            toText(at, word: false)
+            return
+        }
+        if spots.count == 2, overText(at), hypot(at.x - first.x, at.y - first.y) < Self.tapSpot,
+           CalamusInkCut.hit(strokes, at: at, reach: Self.inkNear) == nil {
+            settleTaps(keep: false)
+            toText(at, word: true)
+            return
+        }
+        showTapDots()
+        tapsTimer?.invalidate()
+        tapsTimer = Timer.scheduledTimer(withTimeInterval: Self.tapWindow, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settleTaps() }
+        }
+    }
+
+    /// Dots marching one way, evenly: an ellipsis, not angry taps.
+    static func isRow(_ spots: [CGPoint]) -> Bool {
+        let steps = zip(spots, spots.dropFirst()).map { $1.x - $0.x }
+        return steps.allSatisfy { $0 > 3 } || steps.allSatisfy { $0 < -3 }
+    }
+
+    private func toText(_ at: CGPoint, word: Bool) {
+        clearInkSelection()
+        if word { selectWord(at: at); return }
+        guard let p = closestPosition(to: at) else { return }
+        _ = becomeFirstResponder()
+        selectedTextRange = textRange(from: p, to: p)
+    }
+
+    private func showTapDots() {
+        let path = CGMutablePath()
+        for tap in fingerTaps {
+            guard let first = tap.points.first else { continue }
+            path.move(to: CGPoint(x: CGFloat(first.x), y: CGFloat(first.y)))
+            for p in tap.points { path.addLine(to: CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))) }
+        }
+        tapDots.strokeColor = CalamusInk.color(CalamusStyle.inkShown(CalamusStyle.ink))
+        tapDots.lineWidth = fingerTaps.last.map { CGFloat($0.width) } ?? CGFloat(CalamusStyle.inkWidth)
+        tapDots.path = path
+    }
+
+    /// The waiting taps kept as ink (or, not `keep`, dropped).
+    private func settleTaps(keep: Bool = true) {
+        tapsTimer?.invalidate()
+        tapsTimer = nil
+        let taps = fingerTaps
+        fingerTaps = []
+        tapDots.path = nil
+        guard keep, !taps.isEmpty, let editor else { return }
+        var added = false
+        for tap in taps where editor.addStroke(points: tap.points, width: tap.width, color: CalamusStyle.ink) != nil { added = true }
+        guard added else { return }
+        hasInk = true
+        reload()
+        inkChanged()
     }
 
     // MARK: Erasers
@@ -1208,6 +1355,13 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         liveInk.lineJoin = .round
         layer.addSublayer(inkLayer.layer)
         layer.addSublayer(liveInk)
+        tapDots.fillColor = nil
+        tapDots.lineCap = .round
+        layer.addSublayer(tapDots)
+        fingerHold.minimumPressDuration = Self.holdFor
+        fingerHold.allowableMovement = Self.holdStill
+        fingerHold.delegate = self
+        addGestureRecognizer(fingerHold)
         // The Pencil draws here, so it doesn't also write (Scribble).
         addInteraction(UIScribbleInteraction(delegate: CalamusNoScribble.shared))
         let interaction = UITextInteraction(for: .editable)
@@ -1384,7 +1538,12 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     @objc private func wordUnderInk(_ tap: UITapGestureRecognizer) {
         tapOnInk = false
         clearInkSelection()
-        guard let editor, let p = closestPosition(to: tap.location(in: self)) else { return }
+        selectWord(at: tap.location(in: self))
+    }
+
+    /// The word at `point` selected, and the keyboard brought up.
+    private func selectWord(at point: CGPoint) {
+        guard let editor, let p = closestPosition(to: point) else { return }
         becomeFirstResponder()
         let at = UInt32(offset(p))
         let word = editor.unitRangeAt(offset: at, unit: .word) ?? EditRange(start: at, end: at)
