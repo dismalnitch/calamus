@@ -362,9 +362,14 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     private lazy var inkGesture = CalamusInkGesture(target: self, action: #selector(inked(_:)))
 
     /// Pencil draws; a finger selects, scrolls and places the cursor. With
-    /// Draw with Finger on, a finger draws too (and a trackpad still selects).
+    /// Draw with Finger on, a finger draws too (and a trackpad still
+    /// selects), except while the text has the cursor: then a finger is the
+    /// text's until the text lets go (tapped away, the keyboard put away,
+    /// the Pencil picked up). Not changed under a held finger, whose drag
+    /// is selecting: it's routed again as it lifts.
     private func routeTouches() {
-        let finger = CalamusSettings.drawWithFinger.isOn
+        guard holdAnchor == nil else { return }
+        let finger = CalamusSettings.drawWithFinger.isOn && !isFirstResponder
         let ink: [NSNumber] = finger
             ? [UITouch.TouchType.pencil, .direct].map { NSNumber(value: $0.rawValue) }
             : [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
@@ -609,14 +614,16 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
             cancelPen()
             settleTaps(keep: false)
             guard let p = closestPosition(to: at) else { return }
-            _ = becomeFirstResponder()
+            // First: taking the keyboard routes touches, not under this hold.
             holdAnchor = p
+            _ = becomeFirstResponder()
             selectedTextRange = textRange(from: p, to: p)
         case .changed:
             guard let a = holdAnchor, let p = closestPosition(to: at) else { return }
             selectedTextRange = compare(a, to: p) == .orderedDescending ? textRange(from: p, to: a) : textRange(from: a, to: p)
         default:
             holdAnchor = nil
+            routeTouches()
         }
     }
 
@@ -652,18 +659,31 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         }
     }
 
-    /// Dots marching one way, evenly: an ellipsis, not angry taps.
+    /// Dots marching one way along a line, evenly spaced: an ellipsis,
+    /// not angry taps (which land in a jumble, however they happen to fall).
     static func isRow(_ spots: [CGPoint]) -> Bool {
-        let steps = zip(spots, spots.dropFirst()).map { $1.x - $0.x }
-        return steps.allSatisfy { $0 > 3 } || steps.allSatisfy { $0 < -3 }
+        let steps = zip(spots, spots.dropFirst()).map { (dx: $1.x - $0.x, dy: $1.y - $0.y) }
+        let oneWay = steps.allSatisfy { $0.dx > 4 } || steps.allSatisfy { $0.dx < -4 }
+        let level = steps.allSatisfy { abs($0.dy) < 4 }
+        let widths = steps.map { abs($0.dx) }
+        let even = (widths.max() ?? 0) <= 2 * (widths.min() ?? 0)
+        return oneWay && level && even
     }
 
     private func toText(_ at: CGPoint, word: Bool) {
         clearInkSelection()
-        if word { selectWord(at: at); return }
         guard let p = closestPosition(to: at) else { return }
         _ = becomeFirstResponder()
-        selectedTextRange = textRange(from: p, to: p)
+        var range = textRange(from: p, to: p)
+        if word, let editor {
+            let at = UInt32(offset(p))
+            if let w = editor.unitRangeAt(offset: at, unit: .word),
+               let start = position(from: beginningOfDocument, offset: Int(w.start)),
+               let end = position(from: beginningOfDocument, offset: Int(w.end)) {
+                range = textRange(from: start, to: end)
+            }
+        }
+        selectedTextRange = range
     }
 
     private func showTapDots() {
@@ -1504,6 +1524,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
             }
             selectionChanged()
             setNeedsDisplay()
+            routeTouches()
         }
         return became
     }
@@ -1517,6 +1538,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
             onFocusChange?(false)
             showSide()
             setNeedsDisplay()
+            routeTouches()
         }
         return resigned
     }
