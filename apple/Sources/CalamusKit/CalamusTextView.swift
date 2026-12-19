@@ -369,7 +369,11 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
             .map { NSNumber(value: $0.rawValue) }
         inkGesture.allowedTouchTypes = ink
         penCanvas.drawingPolicy = finger ? .anyInput : .pencilOnly
-        for g in gestureRecognizers ?? [] where g !== inkGesture { g.allowedTouchTypes = text }
+        // PencilKit's drawing recognizer is the text's (setUpPen), and
+        // draws: it takes what the ink does.
+        let drawing = penCanvas.drawingGestureRecognizer
+        drawing.allowedTouchTypes = ink
+        for g in gestureRecognizers ?? [] where g !== inkGesture && g !== drawing { g.allowedTouchTypes = text }
     }
 
     @objc private func inked(_ g: CalamusInkGesture) {
@@ -407,8 +411,9 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     /// PencilKit's canvas, over what of the text (and the margin beside it)
     /// is on screen: as big as that and no bigger, since PencilKit draws
     /// into one GPU surface its size, and a long text's is past what the
-    /// GPU can make (a magenta flash where the ink should be). Touches
-    /// reach it only while the pen is the tool.
+    /// GPU can make (a magenta flash where the ink should be). It takes
+    /// no touches itself: its drawing recognizer is the text's, on while
+    /// the pen is the tool (`preparePen`).
     private let penCanvas = PKCanvasView()
     /// A stroke is under way: the canvas stays put till it's done.
     private var penDrawing = false
@@ -428,6 +433,13 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         penCanvas.overrideUserInterfaceStyle = .light
         penCanvas.delegate = self
         insertSubview(penCanvas, at: 0)
+        // The canvas takes no touches. It lies over the text, so a finger
+        // on it would be the canvas's, not the text's (no cursor moved, no
+        // selection), and PencilKit makes its canvas take the keyboard a
+        // moment after any touch on it. Its drawing recognizer is the
+        // text's instead, and takes only what draws (`routeTouches`).
+        penCanvas.isUserInteractionEnabled = false
+        addGestureRecognizer(penCanvas.drawingGestureRecognizer)
         // The ink gesture runs beside PencilKit's: it puts the keyboard
         // away, brings the host's pen menu, and drops a stroke a second
         // finger cancels.
@@ -438,7 +450,10 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     /// Asked as a touch is hit-tested, before it lands.
     private func preparePen() {
         let drawing = CalamusPen.tool == .pen
-        if penCanvas.isUserInteractionEnabled != drawing { penCanvas.isUserInteractionEnabled = drawing }
+        let g = penCanvas.drawingGestureRecognizer
+        if g.view !== self { addGestureRecognizer(g) }
+        // Not mid-stroke: turning it off would drop the stroke.
+        if g.isEnabled != drawing, !penDrawing { g.isEnabled = drawing }
         guard drawing else { return }
         let want = (CalamusStyle.inkShown(CalamusStyle.ink), CalamusStyle.inkWidth)
         guard penTool.map({ $0 != want }) ?? true else { return }
