@@ -1160,6 +1160,27 @@ public convenience init(text: String, font: EditorFont, fallback: [EditorFont], 
 
     
     /**
+     * An editor showing an open text (`CalamusText`), set in `font` as
+     * for `new`. It edits that text itself: what's typed is in what the
+     * host saves from it, and what another replica sends it shows here at
+     * once. More than one editor may show a text; they share one
+     * selection. When the last lets go, the text keeps what was typed.
+     */
+public static func attach(text: CalamusText, font: EditorFont, fallback: [EditorFont], size: Double, lineHeight: Double, width: Double) -> CalamusEditor  {
+    return try!  FfiConverterTypeCalamusEditor_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_constructor_calamuseditor_attach(
+        FfiConverterTypeCalamusText_lower(text),
+        FfiConverterTypeEditorFont_lower(font),
+        FfiConverterSequenceTypeEditorFont.lower(fallback),
+        FfiConverterDouble.lower(size),
+        FfiConverterDouble.lower(lineHeight),
+        FfiConverterDouble.lower(width),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * An editor for a block whose history was kept (`history`): the
      * text as it was left, with what the characters alone can't say,
      * such as English kept in a Hebrew phrase. `writer` names this
@@ -2198,6 +2219,312 @@ public func FfiConverterTypeCalamusEditor_lift(_ handle: UInt64) throws -> Calam
 #endif
 public func FfiConverterTypeCalamusEditor_lower(_ value: CalamusEditor) -> UInt64 {
     return FfiConverterTypeCalamusEditor.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One open text.
+ */
+public protocol CalamusTextProtocol: AnyObject, Sendable {
+    
+    /**
+     * What to append to the text's file: its history since the last
+     * append (or since it was opened), and with `snapshot` the text as it
+     * is now. Without one a save costs only what changed; take one now and
+     * then (when the text is closed, say) so opening stays quick. A text
+     * that has no file yet gives a whole one.
+     */
+    func append(snapshot: Bool)  -> Data
+    
+    /**
+     * How many of the file's bytes were good when it was opened. If
+     * fewer than the file holds, a save was cut off: cut the file back to
+     * this many before appending to it.
+     */
+    func goodBytes()  -> UInt64
+    
+    /**
+     * What this replica has, for another to answer with what it lacks.
+     */
+    func hello()  -> Data
+    
+    /**
+     * The whole history, as one new file: for writing the file again
+     * when appending has made it long (each snapshot stays in it).
+     */
+    func history()  -> Data
+    
+    /**
+     * The strokes on the text, as bytes: what `CalamusEditor.ink` gives,
+     * for what reads them outside the history (a copy beside it). Strokes
+     * whose text is gone aren't in it.
+     */
+    func ink()  -> Data
+    
+    /**
+     * Takes a message from another replica (its hello, or its edits):
+     * what to send back to it. Its edits show at once in an editor that
+     * has the text, carrying the cursor with the text around it, and are
+     * never the writer's to undo.
+     */
+    func receive(message: Data) throws  -> [Data]
+    
+    /**
+     * How many strokes the text has (whose text is there).
+     */
+    func strokes()  -> UInt32
+    
+    /**
+     * The text as it is now.
+     */
+    func text()  -> String
+    
+}
+/**
+ * One open text.
+ */
+open class CalamusText: CalamusTextProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_calamus_ffi_fn_clone_calamustext(self.handle, $0) }
+    }
+    /**
+     * A text with no history yet, holding `text` (where the host kept
+     * its words before it had a history, or nothing), to be edited by
+     * `writer`: a name no other replica of any text uses (the host's
+     * person, and something of this opening's own). The words are set up,
+     * not typed: not the writer's to undo.
+     */
+public convenience init(writer: String, text: String) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_constructor_calamustext_new(
+        FfiConverterString.lower(writer),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_calamus_ffi_fn_free_calamustext(handle, $0) }
+    }
+
+    
+    /**
+     * A text from its file (its history), to be edited by `writer` (as
+     * for [`CalamusText::new`]). The file is the text: nothing is brought
+     * to text kept anywhere else.
+     */
+public static func `open`(history: Data, writer: String)throws  -> CalamusText  {
+    return try  FfiConverterTypeCalamusText_lift(try rustCallWithError(FfiConverterTypeCalamusError_lift) {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_constructor_calamustext_open(
+        FfiConverterData.lower(history),
+        FfiConverterString.lower(writer),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * What to append to the text's file: its history since the last
+     * append (or since it was opened), and with `snapshot` the text as it
+     * is now. Without one a save costs only what changed; take one now and
+     * then (when the text is closed, say) so opening stays quick. A text
+     * that has no file yet gives a whole one.
+     */
+open func append(snapshot: Bool) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_append(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(snapshot),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * How many of the file's bytes were good when it was opened. If
+     * fewer than the file holds, a save was cut off: cut the file back to
+     * this many before appending to it.
+     */
+open func goodBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_good_bytes(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What this replica has, for another to answer with what it lacks.
+     */
+open func hello() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_hello(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The whole history, as one new file: for writing the file again
+     * when appending has made it long (each snapshot stays in it).
+     */
+open func history() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_history(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The strokes on the text, as bytes: what `CalamusEditor.ink` gives,
+     * for what reads them outside the history (a copy beside it). Strokes
+     * whose text is gone aren't in it.
+     */
+open func ink() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_ink(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Takes a message from another replica (its hello, or its edits):
+     * what to send back to it. Its edits show at once in an editor that
+     * has the text, carrying the cursor with the text around it, and are
+     * never the writer's to undo.
+     */
+open func receive(message: Data)throws  -> [Data]  {
+    return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypeCalamusError_lift) {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_receive(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(message),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * How many strokes the text has (whose text is there).
+     */
+open func strokes() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_strokes(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The text as it is now.
+     */
+open func text() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_calamus_ffi_fn_method_calamustext_text(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCalamusText: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = CalamusText
+
+    public static func lift(_ handle: UInt64) throws -> CalamusText {
+        return CalamusText(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: CalamusText) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CalamusText {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: CalamusText, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCalamusText_lift(_ handle: UInt64) throws -> CalamusText {
+    return try FfiConverterTypeCalamusText.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCalamusText_lower(_ value: CalamusText) -> UInt64 {
+    return FfiConverterTypeCalamusText.lower(value)
 }
 
 
@@ -5083,6 +5410,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
+    typealias SwiftType = [Data]
+
+    public static func write(_ value: [Data], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Data] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Data]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEditorFont: FfiConverterRustBuffer {
     typealias SwiftType = [EditorFont]
 
@@ -5744,6 +6096,33 @@ private let initializationResult: InitializationResult = {
     if (uniffi_calamus_ffi_checksum_method_calamuseditor_unmark_text() != 20231) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_append() != 48351) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_good_bytes() != 31361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_hello() != 6102) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_history() != 7532) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_ink() != 55772) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_receive() != 39020) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_strokes() != 40509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_method_calamustext_text() != 9192) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_constructor_calamuseditor_attach() != 59241) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_calamus_ffi_checksum_constructor_calamuseditor_new() != 18378) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5751,6 +6130,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_calamus_ffi_checksum_constructor_editorfont_new() != 33838) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_constructor_calamustext_new() != 13538) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_calamus_ffi_checksum_constructor_calamustext_open() != 53897) {
         return InitializationResult.apiChecksumMismatch
     }
 

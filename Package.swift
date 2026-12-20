@@ -12,6 +12,9 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v26)],
     products: [
         .library(name: "CalamusKit", targets: ["CalamusKit"]),
+        // The bridge alone: for a host's own generated Swift, whose calls
+        // take or give Calamus's types (an open text, CalamusText).
+        .library(name: "CalamusFFI", targets: ["CalamusFFI"]),
     ],
     targets: [
         // The bridge's C declarations, as a module.

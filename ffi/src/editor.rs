@@ -28,6 +28,7 @@ use calamus::buffer::{Edge, Unit};
 use calamus::editor::{Affinity, Direction, Place};
 use calamus::layout::{Font, PT};
 
+use crate::text::{CalamusText, Open};
 use crate::error::{CalamusError, Result};
 
 /// A font file, loaded once and shared by every editor set in it.
@@ -426,7 +427,52 @@ pub struct EditRoom {
 /// An editor for one block of text.
 #[derive(uniffi::Object)]
 pub struct CalamusEditor {
-    state: Mutex<calamus::Editor>,
+    source: Source,
+}
+
+/// Where the editor's text is: its own, or an open text it's attached to.
+enum Source {
+    Own(Box<Mutex<calamus::Editor>>),
+    Text(Arc<CalamusText>),
+}
+
+/// The editor, locked for one call.
+enum Locked<'a> {
+    Own(MutexGuard<'a, calamus::Editor>),
+    Text(MutexGuard<'a, Open>),
+}
+
+impl std::ops::Deref for Locked<'_> {
+    type Target = calamus::Editor;
+    fn deref(&self) -> &calamus::Editor {
+        match self {
+            Locked::Own(e) => e,
+            Locked::Text(open) => match &**open {
+                Open::Shown { editor, .. } => editor,
+                _ => unreachable!("an attached editor's text is shown while it lives"),
+            },
+        }
+    }
+}
+
+impl std::ops::DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut calamus::Editor {
+        match self {
+            Locked::Own(e) => e,
+            Locked::Text(open) => match &mut **open {
+                Open::Shown { editor, .. } => editor,
+                _ => unreachable!("an attached editor's text is shown while it lives"),
+            },
+        }
+    }
+}
+
+impl Drop for CalamusEditor {
+    fn drop(&mut self) {
+        if let Source::Text(text) = &self.source {
+            text.hide();
+        }
+    }
 }
 
 fn pt(sp: i64) -> f64 {
@@ -488,10 +534,17 @@ fn byte_in(text: &str, units: u32) -> usize {
 }
 
 impl CalamusEditor {
-    fn editor(&self) -> MutexGuard<'_, calamus::Editor> {
-        // A panic while the lock was held leaves the editor as it was;
-        // carrying on beats poisoning every later call.
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    fn editor(&self) -> Locked<'_> {
+        match &self.source {
+            // A panic while the lock was held leaves the editor as it was;
+            // carrying on beats poisoning every later call.
+            Source::Own(e) => Locked::Own(e.lock().unwrap_or_else(|e| e.into_inner())),
+            Source::Text(t) => Locked::Text(t.lock()),
+        }
+    }
+
+    fn own(editor: calamus::Editor) -> Arc<Self> {
+        Arc::new(CalamusEditor { source: Source::Own(Box::new(Mutex::new(editor))) })
     }
 }
 
@@ -510,7 +563,7 @@ impl CalamusEditor {
     ) -> Arc<Self> {
         let fallback = fallback.iter().map(|f| f.font.clone()).collect();
         let editor = calamus::Editor::new(&text, font.font.clone(), fallback, sp(size), sp(line_height), sp(width));
-        Arc::new(CalamusEditor { state: Mutex::new(editor) })
+        Self::own(editor)
     }
 
     /// An editor for a block whose history was kept (`history`): the
@@ -546,7 +599,28 @@ impl CalamusEditor {
             sp(line_height),
             sp(width),
         );
-        Arc::new(CalamusEditor { state: Mutex::new(editor) })
+        Self::own(editor)
+    }
+
+    /// An editor showing an open text (`CalamusText`), set in `font` as
+    /// for `new`. It edits that text itself: what's typed is in what the
+    /// host saves from it, and what another replica sends it shows here at
+    /// once. More than one editor may show a text; they share one
+    /// selection. When the last lets go, the text keeps what was typed.
+    #[uniffi::constructor]
+    pub fn attach(
+        text: Arc<CalamusText>,
+        font: Arc<EditorFont>,
+        fallback: Vec<Arc<EditorFont>>,
+        size: f64,
+        line_height: f64,
+        width: f64,
+    ) -> Arc<Self> {
+        let fallback: Vec<_> = fallback.iter().map(|f| f.font.clone()).collect();
+        text.show(|buffer| {
+            calamus::Editor::over_buffer(buffer, font.font.clone(), fallback, sp(size), sp(line_height), sp(width))
+        });
+        Arc::new(CalamusEditor { source: Source::Text(text) })
     }
 
     /// The editor's history, to keep beside the block's text: every edit

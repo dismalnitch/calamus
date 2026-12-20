@@ -26,9 +26,37 @@ public nonisolated final class CalamusOpened: @unchecked Sendable {
 
     /// `text` taken up from `history`, as `CalamusField` would: see its
     /// parameters of the same names.
-    public init(
+    public convenience init(
         text: String, history: Data? = nil, ink: Data? = nil, writer: String = "calamus",
         document: Bool = false, kinds: [EditKind] = [], typeface: CalamusTypeface = CalamusTypeface()
+    ) {
+        self.init(text: text, fresh: history == nil, ink: ink, document: document, kinds: kinds, typeface: typeface) { font, fallback in
+            CalamusEditor.open(
+                history: history ?? Data(), writer: writer,
+                text: text, font: font, fallback: fallback,
+                size: typeface.size, lineHeight: typeface.lineHeight, width: 300)
+        }
+    }
+
+    /// An open text (`CalamusText`, which the host holds, saves and
+    /// syncs), shown: the field edits that text itself, so what's typed is
+    /// in what the host saves, and what another replica sends shows at
+    /// once. `fresh`: the text has no history of its own yet, so a
+    /// document takes its paragraphs' kinds from `kinds`.
+    public convenience init(
+        attaching text: CalamusText, ink: Data? = nil, fresh: Bool = false,
+        document: Bool = false, kinds: [EditKind] = [], typeface: CalamusTypeface = CalamusTypeface()
+    ) {
+        self.init(text: text.text(), fresh: fresh, ink: ink, document: document, kinds: kinds, typeface: typeface) { font, fallback in
+            CalamusEditor.attach(
+                text: text, font: font, fallback: fallback,
+                size: typeface.size, lineHeight: typeface.lineHeight, width: 300)
+        }
+    }
+
+    private init(
+        text: String, fresh: Bool, ink: Data?, document: Bool, kinds: [EditKind], typeface: CalamusTypeface,
+        make: (EditorFont, [EditorFont]) -> CalamusEditor
     ) {
         self.typeface = typeface
         self.document = document
@@ -36,12 +64,7 @@ public nonisolated final class CalamusOpened: @unchecked Sendable {
         self.loaded = loaded
         let faces = CalamusFaces(typeface)
         self.faces = faces
-        let editor = loaded.first.map { first in
-            CalamusEditor.open(
-                history: history ?? Data(), writer: writer,
-                text: text, font: first.shaping, fallback: loaded.dropFirst().map(\.shaping),
-                size: typeface.size, lineHeight: typeface.lineHeight, width: 300)
-        }
+        let editor = loaded.first.map { first in make(first.shaping, loaded.dropFirst().map(\.shaping)) }
         self.editor = editor
         var hasInk = false
         var opened = text
@@ -54,7 +77,7 @@ public nonisolated final class CalamusOpened: @unchecked Sendable {
             if document {
                 editor.setDocument(on: true)
                 // A document with no history yet takes its kinds from outside.
-                if history == nil {
+                if fresh {
                     for (block, kind) in zip(editor.blocks(), kinds) where kind != .text {
                         editor.setKindAt(offset: block.range.start, kind: kind)
                     }
