@@ -14,7 +14,7 @@
 //! [`display`](crate::display)'s list):
 //! - Every edit copies the buffer out to a `String` and hands the whole
 //!   text to the display again.
-//! - Undo is mamre's, a step at a time ([`Editor::undo`]); its stacks
+//! - Undo is currens's, a step at a time ([`Editor::undo`]); its stacks
 //!   aren't saved, so a text opened has nothing to undo yet.
 //! - Line ends are `\n` only: `\r\n` and `\r` become `\n` on the way in.
 
@@ -25,10 +25,10 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::bidi::{self, Stretch};
 use crate::buffer::{step, Buffer, BufferError, Edge, Isolate, Unit};
-use mamre_text::{Changes, Edit, MapId, Value};
+use currens::text::{Changes, Edit, MapId, Value};
 use crate::ink::{self, Binding, DrawnStroke, LineBox, Saved, Shape, Stroke, WordBox};
 pub use crate::buffer::{Direction, Kind, Section, SectionId};
-/// An object set as a block (mamre#54): a figure, a table. Its fields and
+/// An object set as a block (currens#54): a figure, a table. Its fields and
 /// lists are the host's; `at` is its paragraph's break.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Embed {
@@ -56,7 +56,7 @@ pub struct Side {
 }
 
 /// A stroke on the text, bound to a paragraph, some words or some lines:
-/// pinned in the document's log (mamre#6), so it's undone, saved and synced
+/// pinned in the document's log (currens#6), so it's undone, saved and synced
 /// with the text. Its points are relative to the box that text was in when
 /// it was bound (`reference`: x, y, width, height); it's drawn relative to
 /// where that box is now.
@@ -284,7 +284,7 @@ impl Editor {
     /// selection is carried through them rather than moved to them.
     fn after_theirs(&mut self, changes: &Changes) {
         let (mut start, mut end) = (self.selection.start, self.selection.end);
-        for edit in &changes.edits {
+        for edit in &changes.content {
             match edit {
                 Edit::Insert { at, text } => {
                     // At the cursor, theirs goes after it: the writer's
@@ -431,7 +431,7 @@ impl Editor {
     fn after(&mut self, changes: Changes) {
         self.typed_to = None;
         let mut at = None;
-        for edit in &changes.edits {
+        for edit in &changes.content {
             match edit {
                 Edit::Insert { at: a, text } => at = Some(a + text.len()),
                 Edit::Delete { range } => at = Some(range.start),
@@ -726,7 +726,7 @@ impl Editor {
             let mut at = l.start;
             while at < end {
                 let next = self.flat[at..].chars().next().map(|c| at + c.len_utf8()).unwrap_or(end);
-                match self.unit_range_at(at, Unit::MamreWord) {
+                match self.unit_range_at(at, Unit::MeitarWord) {
                     Some(r) if r.start >= at && r.end > r.start => {
                         let wend = r.end.min(end);
                         if let Some(rect) = self.selection_rects(Range { start: r.start, end: wend }).first() {
@@ -955,7 +955,7 @@ impl Editor {
         self.layout();
     }
 
-    // MARK: Objects set as blocks (mamre#54)
+    // MARK: Objects set as blocks (currens#54)
 
     /// Puts a new object (a figure, a table) in as a paragraph of its own
     /// after the one the cursor's in, with `caption` as its text and

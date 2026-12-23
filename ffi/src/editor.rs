@@ -106,8 +106,8 @@ pub struct EditSide {
 /// select, as Calamus finds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum EditUnit {
-    /// A run of letters, digits and the marks on them (mamre's
-    /// `MamreWord`): punctuation is between words, a pointed Hebrew word
+    /// A run of letters, digits and the marks on them (meitar's
+    /// `MeitarWord`): punctuation is between words, a pointed Hebrew word
     /// is one word, and an apostrophe or hyphen inside a word is part of
     /// it ("she'ol", "dub-sar"), as is the point in a number ("3.14").
     Word,
@@ -126,7 +126,7 @@ pub enum EditEdge {
 
 fn unit(u: EditUnit) -> Unit {
     match u {
-        EditUnit::Word => Unit::MamreWord,
+        EditUnit::Word => Unit::MeitarWord,
         EditUnit::Sentence => Unit::Sentence,
         EditUnit::Paragraph => Unit::Paragraph,
     }

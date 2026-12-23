@@ -4479,8 +4479,8 @@ public func FfiConverterTypeEditRetypeset_lower(_ value: EditRetypeset) -> RustB
 public enum EditUnit: Equatable, Hashable {
     
     /**
-     * A run of letters, digits and the marks on them (mamre's
-     * `MamreWord`): punctuation is between words, a pointed Hebrew word
+     * A run of letters, digits and the marks on them (meitar's
+     * `MeitarWord`): punctuation is between words, a pointed Hebrew word
      * is one word, and an apostrophe or hyphen inside a word is part of
      * it ("she'ol", "dub-sar"), as is the point in a number ("3.14").
      */

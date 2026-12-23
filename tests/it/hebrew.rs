@@ -73,7 +73,7 @@ fn words(e: &Editor) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < e.len() {
-        match e.unit_range_at(i, Unit::MamreWord) {
+        match e.unit_range_at(i, Unit::MeitarWord) {
             Some(r) if r.start >= i || out.is_empty() => {
                 out.push(e.text_in(r).to_string());
                 i = r.end.max(i + 1);
@@ -501,7 +501,7 @@ fn a_selection_across_a_change_of_direction_covers_what_it_holds() {
 #[ignore = "next version: Hebrew edge cases (docs/hebrew-tests.md)"]
 fn deleting_a_selected_pointed_word_leaves_no_stray_points() {
     let mut e = he(GEN_1_1);
-    let r = e.unit_range_at(0, Unit::MamreWord).unwrap();
+    let r = e.unit_range_at(0, Unit::MeitarWord).unwrap();
     e.set_selection(r);
     e.delete_backward();
     let first = e.text().chars().next().unwrap();
