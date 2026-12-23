@@ -15,7 +15,7 @@ edition = "2024"
 calamus-arabic = { path = "arabic", version = "0.1.0" }
 calamus-fold = { path = "fold", version = "0.1.0" }
 demerits = { git = "https://github.com/Ganderworks/demerits", rev = "d555ac9", version = "0.1.0" }
-currens = { git = "https://github.com/dismalnitch/currens", tag = "v0.1.0", version = "0.1.0" }
+currens = { git = "https://github.com/dismalnitch/currens", rev = "1b0b56c18545945441d2fea34ac173916fce8815", version = "0.1.0" }
 # The rope currens keeps its texts in: the same tag as currens names.
 meitar = { git = "https://github.com/dismalnitch/meitar", tag = "v0.2.0", version = "0.2.0" }
 rustybuzz = "0.20.1"

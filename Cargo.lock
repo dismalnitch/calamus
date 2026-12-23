@@ -859,7 +859,7 @@ dependencies = [
 [[package]]
 name = "currens"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/currens?tag=v0.1.0#e3b0d40be027952cf677638844221d0da2589b9f"
+source = "git+https://github.com/dismalnitch/currens?rev=1b0b56c18545945441d2fea34ac173916fce8815#1b0b56c18545945441d2fea34ac173916fce8815"
 dependencies = [
  "meitar",
  "serde",

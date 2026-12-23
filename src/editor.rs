@@ -1135,7 +1135,15 @@ impl Editor {
     /// before the move). The cursor goes to where it starts now.
     pub fn move_section(&mut self, id: SectionId, to: usize) -> Result<(), BufferError> {
         let range = self.buffer.section_range(id).ok_or(BufferError::NoSuchSection)?;
-        self.move_text(range, to)
+        self.edit_step();
+        self.buffer.move_section(id, to)?;
+        self.layout();
+        self.marked = None;
+        if to < range.start || to > range.end {
+            let at = self.buffer.section_range(id).map_or(to, |r| r.start);
+            self.set_selection(Range { start: at, end: at });
+        }
+        Ok(())
     }
 
     /// Moves the text in `range` to byte `to` (an offset before the
