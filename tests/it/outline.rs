@@ -145,7 +145,7 @@ fn a_deleted_heading_leaves_the_next_paragraph_as_it_was() {
     assert_eq!(t.section_range(ids[0]), Some(Range { start: 0, end: t.len() }));
     assert_eq!(t.section_range(ids[1]), None);
     assert_eq!(t.move_section(ids[1], 0), Err(BufferError::NoSuchSection));
-    t.undo().unwrap();
+    let _ = t.undo().unwrap();
     assert_eq!((shape(&t), t.sections()), before);
 }
 
@@ -245,10 +245,10 @@ fn undo_and_redo_move_it_back_and_forth_everywhere() {
     assert_eq!(titles(&a), t(&[(0, "Two.1"), (1, "Two.1.a"), (0, "One"), (0, "Two"), (1, "Two.2"), (0, "Three")]));
     sync(&mut a, &mut b);
     assert_eq!(outline(&b), moved);
-    a.undo().unwrap();
+    let _ = a.undo().unwrap();
     sync(&mut a, &mut b);
     assert_eq!((outline(&a), outline(&b)), (before.clone(), before));
-    a.redo().unwrap();
+    let _ = a.redo().unwrap();
     sync(&mut a, &mut b);
     assert_eq!((outline(&a), outline(&b)), (moved.clone(), moved));
 }
@@ -299,7 +299,7 @@ fn a_section_moved_up_a_level_takes_its_own_along() {
         assert_eq!(r.kind_at(whole(r).find("Two.1\n").unwrap()), Heading(1));
     }
     // One step: one undo puts back both where it was and its levels.
-    a.undo().unwrap();
+    let _ = a.undo().unwrap();
     assert_eq!(titles(&a), t(&BOOK));
     assert_eq!(a.kind_at(whole(&a).find("Two.1.a").unwrap()), Heading(3));
 }
@@ -340,7 +340,7 @@ fn a_last_line_without_a_newline_moves_whole() {
     a.end();
     a.move_section(end, 0).unwrap();
     assert_eq!(whole(&a), "End\nTitle\nbody");
-    a.undo().unwrap();
+    let _ = a.undo().unwrap();
     assert_eq!(whole(&a), "Title\nbody\nEnd");
     // And the first section to the end.
     a.move_section(title, a.len()).unwrap();
@@ -358,7 +358,7 @@ fn a_section_moved_to_the_start_stays_a_paragraph_of_its_own() {
     assert_eq!(whole(&a), "\nLater\nmore\nIntro\nbody");
     assert_eq!(titles(&a), t(&[(0, "Later")]));
     // The break it gave goes with one undo, with the move.
-    a.undo().unwrap();
+    let _ = a.undo().unwrap();
     assert_eq!(whole(&a), "Intro\nbody\nLater\nmore");
     assert_eq!(titles(&a), t(&[(0, "Later")]));
 }
