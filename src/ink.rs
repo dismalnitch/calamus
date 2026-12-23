@@ -14,18 +14,18 @@
 //! A stroke's points are kept relative to its paragraph: x from the left of
 //! the text, y from the top of the paragraph's first line. Wherever layout
 //! puts the paragraph, the stroke is drawn there. The paragraph is held by
-//! two of mamre's anchors, at its start and its end, so it's followed
+//! two of currens's anchors, at its start and its end, so it's followed
 //! through every edit, move, merge and undo; when its text is all deleted
 //! the two meet and the stroke is hidden, and undo brings both back.
 //!
-//! A stroke is kept in the document's log (mamre#6): pinned to its text,
+//! A stroke is kept in the document's log (currens#6): pinned to its text,
 //! with what's here as its fields ([`fields`]), so it's undone in the same
 //! history as typing (calamus#37), saved with the history and synced with
 //! it. [`save`] and [`load`] are the format strokes were kept in beside the
 //! history before that: still written, for a build that reads it, and read
 //! once into the log when a history has no strokes of its own.
 
-use mamre_text::Value;
+use currens::text::Value;
 
 /// One point of a stroke: where (in scaled points), how hard, and when.
 #[derive(Debug, Clone, Copy, PartialEq)]

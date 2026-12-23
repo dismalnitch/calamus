@@ -117,7 +117,7 @@
 //! text, x never decreases along the stops; no stop lies past the line's
 //! width.
 //!
-use mamre_rope::{Edge, Rope, Unit};
+use meitar::{Edge, Rope, Unit};
 
 use crate::units::{Heading, Offset};
 

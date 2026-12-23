@@ -362,9 +362,9 @@ version = "0.1.0"
 dependencies = [
  "calamus-arabic",
  "calamus-fold",
+ "currens",
  "demerits",
- "mamre-rope",
- "mamre-text",
+ "meitar",
  "rustybuzz",
  "tiny-skia",
  "unicode-bidi",
@@ -859,9 +859,9 @@ dependencies = [
 [[package]]
 name = "currens"
 version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6d8d2ec7c582890b86506ad839ece44f8303e8b8#6d8d2ec7c582890b86506ad839ece44f8303e8b8"
+source = "git+https://github.com/dismalnitch/currens?tag=v0.1.0#e3b0d40be027952cf677638844221d0da2589b9f"
 dependencies = [
- "mamre",
+ "meitar",
  "serde",
  "serde_json",
 ]
@@ -2201,32 +2201,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
-name = "mamre"
-version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6d8d2ec7c582890b86506ad839ece44f8303e8b8#6d8d2ec7c582890b86506ad839ece44f8303e8b8"
+name = "meitar"
+version = "0.2.0"
+source = "git+https://github.com/dismalnitch/meitar?tag=v0.2.0#20a7866196182f481f652b5c9fbde0536a1162da"
 dependencies = [
  "arrayvec",
-]
-
-[[package]]
-name = "mamre-rope"
-version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6d8d2ec7c582890b86506ad839ece44f8303e8b8#6d8d2ec7c582890b86506ad839ece44f8303e8b8"
-dependencies = [
- "arrayvec",
- "mamre",
  "unicode-properties",
  "unicode-segmentation",
-]
-
-[[package]]
-name = "mamre-text"
-version = "0.1.0"
-source = "git+https://github.com/dismalnitch/mamre?rev=6d8d2ec7c582890b86506ad839ece44f8303e8b8#6d8d2ec7c582890b86506ad839ece44f8303e8b8"
-dependencies = [
- "currens",
- "mamre",
- "mamre-rope",
 ]
 
 [[package]]

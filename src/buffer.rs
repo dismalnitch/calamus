@@ -1,7 +1,7 @@
 //! buffer
 //!
-//! The text being edited: a mamre [`Text`], so a rope to read, and a
-//! history that keeps what the rope can't say. Positions are UTF-8 byte
+//! The text being edited: the content of a currens [`Doc`], so a rope to
+//! read, and a history that keeps what the rope can't say. Positions are UTF-8 byte
 //! offsets, as for `str`, and must fall on `char` boundaries; one that
 //! doesn't is a [`BufferError`], not a panic.
 //!
@@ -11,11 +11,12 @@
 //! counts the text sees them.
 use std::{fmt, range::Range};
 
-use mamre_rope::Rope;
-pub use mamre_rope::{Edge, Unit};
-use mamre_text::{Action, Changes, Held, ListId, MapId, Text, Value};
-pub use mamre_text::Anchor;
-pub use mamre_text::{Direction, Isolate, IsolateId, Kind, Paragraph, Section, SectionId};
+use currens::Doc;
+use currens::text::{Action, Changes, Held, ListId, MapId, TextError, TextRef, Value};
+pub use currens::text::Anchor;
+pub use currens::text::{Direction, Isolate, IsolateId, Kind, Paragraph, Section, SectionId};
+use meitar::Rope;
+pub use meitar::{Edge, Unit};
 
 use crate::units::{Heading, Offset};
 
@@ -24,7 +25,7 @@ const INK: &str = "ink";
 /// Where objects set as blocks are kept in the document's root map.
 const EMBEDS: &str = "embeds";
 
-/// What a step is, by the code it's named with (mamre#84): what an undo
+/// What a step is, by the code it's named with (currens#84): what an undo
 /// menu would say it takes back.
 pub mod step {
     /// Setting the text up (opening it, bringing it to text changed
@@ -47,7 +48,11 @@ pub mod step {
 }
 
 pub struct Buffer {
-    text: Text,
+    /// The history. Its content is the text.
+    doc: Doc,
+    /// What the text reads as before anything's written: a document has no
+    /// content until then.
+    empty: Rope,
     /// The step open now, if any: what it is, and whether more of the same
     /// may join it (typing does; most things are a step each).
     step: Option<Open>,
@@ -101,7 +106,7 @@ pub enum BufferError {
     /// The paragraph has no line break before it to carry a kind: it's
     /// the text before the first one.
     NoBreak,
-    /// Bytes from another replica that aren't a message of mamre's.
+    /// Bytes from another replica that aren't a message of currens's.
     NotAMessage,
 }
 
@@ -148,44 +153,53 @@ impl Buffer {
     /// An empty buffer edited by `writer`: a name no other replica of the
     /// same text uses (a user on a device, say).
     pub fn with_writer(writer: &str) -> Self {
-        Self::over(Text::new(writer))
+        Self::over(Doc::new(writer))
     }
 
     /// The buffer a history holds: its text, and everything the history
     /// keeps beside it, edited from now on by `writer`. `None` if the
     /// bytes aren't a history ([`Buffer::history`] wrote).
     pub fn open(writer: &str, history: &[u8]) -> Option<Self> {
-        Text::open(writer, history).ok().map(Self::over)
+        Doc::open(writer, history).ok().map(Self::over)
     }
 
     /// The buffer's whole history, to keep: the text, every edit that
     /// made it, and its isolates. [`Buffer::open`] reads it back.
     pub fn history(&mut self) -> Vec<u8> {
         let mut file = Vec::new();
-        self.text.save(&mut file);
+        self.doc.save(&mut file);
         file
     }
 
     /// A place in the text that stays put through every edit, move, merge
-    /// and undo (mamre's anchor): between the characters either side of
+    /// and undo (currens's anchor): between the characters either side of
     /// byte `at`, wherever they go. Let it go with [`Buffer::release`].
     pub fn anchor(&mut self, at: usize) -> Option<Anchor> {
-        self.text.anchor(at).ok()
+        self.doc.content_mut().anchor(at).ok()
     }
 
     /// Where `anchor` is now, in bytes; `None` while the characters either
     /// side of it are both deleted (an undo can bring them back).
     pub fn position(&self, anchor: &Anchor) -> Option<usize> {
-        self.text.position(anchor)
+        match self.content() {
+            Some(c) => c.position(anchor),
+            // Nothing's written: there's only the start.
+            None => Some(0),
+        }
     }
 
     pub fn release(&mut self, anchor: Anchor) {
-        self.text.release(anchor);
+        self.doc.content_mut().release(anchor);
+    }
+
+    /// The document's content: `None` until something's written.
+    fn content(&self) -> Option<TextRef<'_>> {
+        self.doc.content()
     }
 
     /// The text, to read.
     fn rope(&self) -> &Rope {
-        self.text.rope()
+        self.content().map_or(&self.empty, |c| c.rope())
     }
 
     /// Length in bytes.
@@ -274,7 +288,7 @@ impl Buffer {
         self.check_boundary(range.start)?;
         self.check_boundary(range.end)?;
         let _ = self
-            .text
+            .doc.content_mut()
             .replace(range.start..range.end, text)
             .expect("the range was checked");
         Ok(text.len())
@@ -288,7 +302,7 @@ impl Buffer {
             return Err(BufferError::OutOfBounds { at, len });
         }
         self.check_boundary(at)?;
-        let _ = self.text.insert(at, text).expect("the offset was checked");
+        let _ = self.doc.content_mut().insert(at, text).expect("the offset was checked");
         Ok(text.len())
     }
 
@@ -315,13 +329,13 @@ impl Buffer {
     /// isolates; the rest is edits like any other.
     pub fn reconcile(&mut self, text: &str) {
         self.ensure_step();
-        let _ = self.text.reconcile(text);
+        let _ = self.doc.content_mut().reconcile(text);
     }
 
     /// The stretches set in a direction of their own, in order of where
     /// they start, each before the ones nested in it.
     pub fn isolates(&self) -> Vec<Isolate> {
-        self.text.isolates()
+        self.content().map_or_else(Vec::new, |c| c.isolates())
     }
 
     /// Makes the text in `range` an isolate set in `direction`; on an
@@ -329,9 +343,9 @@ impl Buffer {
     pub fn mark_isolate(&mut self, range: Range<usize>, direction: Direction) -> Result<IsolateId, BufferError> {
         self.ensure_step();
         self.check_range(&range)?;
-        match self.text.mark_isolate(range.start..range.end, direction) {
+        match self.doc.content_mut().mark_isolate(range.start..range.end, direction) {
             Ok((id, _)) => Ok(id),
-            Err(mamre_text::TextError::CrossesIsolate) => Err(BufferError::CrossesIsolate),
+            Err(TextError::CrossesIsolate) => Err(BufferError::CrossesIsolate),
             Err(_) => Err(BufferError::RangeOutOfBounds { at: range.start, end: range.end, len: self.len() }),
         }
     }
@@ -339,7 +353,7 @@ impl Buffer {
     /// Makes isolate `id` no isolate: its text stays.
     pub fn remove_isolate(&mut self, id: IsolateId) -> Result<(), BufferError> {
         self.ensure_step();
-        self.text.remove_isolate(id).map(|_| ()).map_err(|_| BufferError::NoSuchIsolate)
+        self.doc.content_mut().remove_isolate(id).map(|_| ()).map_err(|_| BufferError::NoSuchIsolate)
     }
 
     /// Inserts `text` at byte `at`, inside isolate `id`: at its very start
@@ -348,32 +362,34 @@ impl Buffer {
     pub fn insert_in(&mut self, at: usize, text: &str, id: IsolateId) -> Result<usize, BufferError> {
         self.ensure_step();
         self.check_offset(at)?;
-        self.text.insert_in(at, text, id).map(|_| text.len()).map_err(|_| BufferError::NoSuchIsolate)
+        self.doc.content_mut().insert_in(at, text, id).map(|_| text.len()).map_err(|_| BufferError::NoSuchIsolate)
     }
 
     /// Every paragraph, in order, with what it is. A paragraph's kind is
     /// a mark on the line break that starts it, so the text before the
     /// first break is always plain.
     pub fn paragraphs(&self) -> Vec<Paragraph> {
-        self.text.paragraphs()
+        // Before anything's written there's still a paragraph to write in.
+        let first = || vec![Paragraph { starts: None, range: 0..0, kind: Kind::Text, id: None }];
+        self.content().map_or_else(first, |c| c.paragraphs())
     }
 
     /// What the paragraph a cursor at byte `at` is in is.
     pub fn kind_at(&self, at: usize) -> Kind {
-        self.text.kind_at(at)
+        self.content().map_or(Kind::Text, |c| c.kind_at(at))
     }
 
     /// Makes the paragraph a cursor at byte `at` is in a `kind`.
     pub fn set_kind(&mut self, at: usize, kind: Kind) -> Result<(), BufferError> {
         self.ensure_step();
         self.check_offset(at)?;
-        self.text.set_kind(at, kind).map(|_| ()).map_err(|_| BufferError::NoBreak)
+        self.doc.content_mut().set_kind(at, kind).map(|_| ()).map_err(|_| BufferError::NoBreak)
     }
 
     /// The sections the text shows, in order: each a mark on the
     /// character that starts it, with a level (1 the outermost).
     pub fn sections(&self) -> Vec<Section> {
-        self.text.sections()
+        self.content().map_or_else(Vec::new, |c| c.sections())
     }
 
     /// Makes the character at byte `at` start a section at `level` (0: no
@@ -385,13 +401,13 @@ impl Buffer {
             return Err(BufferError::OutOfBounds { at, len });
         }
         self.check_boundary(at)?;
-        self.text.mark_section(at, level).map(|(id, _)| id).map_err(|_| BufferError::OutOfBounds { at, len })
+        self.doc.content_mut().mark_section(at, level).map(|(id, _)| id).map_err(|_| BufferError::OutOfBounds { at, len })
     }
 
     /// Where section `id` runs: from its first character to the next
     /// section at its level or above, or the end.
     pub fn section_range(&self, id: SectionId) -> Option<Range<usize>> {
-        self.text.section_range(id).map(|r| Range { start: r.start, end: r.end })
+        self.content()?.section_range(id).map(|r| Range { start: r.start, end: r.end })
     }
 
     /// Moves section `id`, subsections and all, to byte `to` (an offset
@@ -408,7 +424,7 @@ impl Buffer {
         self.ensure_step();
         self.check_range(&range)?;
         self.check_offset(to)?;
-        self.text
+        self.doc.content_mut()
             .move_text(range.start..range.end, to)
             .map(|_| ())
             .map_err(|_| BufferError::RangeOutOfBounds { at: range.start, end: range.end, len: self.len() })
@@ -420,16 +436,16 @@ impl Buffer {
     /// that opening never reads past: cut the file back to them before
     /// appending, or what's appended is lost.
     pub fn open_to_append(writer: &str, history: &[u8]) -> Option<(Self, usize)> {
-        Text::open_to_append(writer, history).ok().map(|(t, good)| (Self::over(t), good))
+        Doc::open_to_append(writer, history).ok().map(|(t, good)| (Self::over(t), good))
     }
 
     /// What to append to the file the buffer was opened from, or last kept
     /// in: its history since, and with `snapshot` the text as it is now
-    /// (see mamre's `Text::append`). Without a snapshot it costs only what
+    /// (see currens's `Doc::append`). Without a snapshot it costs only what
     /// changed; take one now and then, such as when the text is closed, so
     /// opening stays quick. A buffer with no file yet gives a whole one.
     pub fn append(&mut self, snapshot: bool) -> Vec<u8> {
-        self.text.append(snapshot)
+        self.doc.append(snapshot)
     }
 
     // Another replica's edits
@@ -437,7 +453,7 @@ impl Buffer {
     /// What this replica has, for another replica to answer with what it
     /// lacks.
     pub fn hello(&self) -> Vec<u8> {
-        self.text.hello()
+        self.doc.hello()
     }
 
     /// Takes a message from another replica (a hello, or edits): what to
@@ -445,15 +461,15 @@ impl Buffer {
     /// beside any step open here, which stays open: they're never part
     /// of the writer's steps, so never undone here.
     pub fn receive(&mut self, message: &[u8]) -> Result<(Vec<Vec<u8>>, Changes), BufferError> {
-        let got = self.text.receive(message).map_err(|_| BufferError::NotAMessage)?;
+        let got = self.doc.receive(message).map_err(|_| BufferError::NotAMessage)?;
         if self.ink.is_none() {
             self.ink = self.find_ink();
         }
         Ok((got.reply, got.changes))
     }
 
-    fn over(text: Text) -> Self {
-        let mut b = Self { text, step: None, held: false, ink: None };
+    fn over(doc: Doc) -> Self {
+        let mut b = Self { doc, empty: Rope::new(), step: None, held: false, ink: None };
         b.ink = b.find_ink();
         b
     }
@@ -474,7 +490,7 @@ impl Buffer {
             }
             self.end();
         }
-        self.text.begin_group_named(Action::new(code));
+        self.doc.begin_group_named(Action::new(code));
         self.step = Some(Open { code: code.to_string(), joins: join });
     }
 
@@ -489,7 +505,7 @@ impl Buffer {
             return;
         }
         if self.step.take().is_some() {
-            let _ = self.text.end_group();
+            let _ = self.doc.end_group();
         }
     }
 
@@ -522,19 +538,19 @@ impl Buffer {
     pub fn can_undo(&self) -> bool {
         match &self.step {
             Some(open) => open.code != step::SETUP,
-            None => self.text.undo_action().is_some_and(|a| a.code != step::SETUP),
+            None => self.doc.undo_action().is_some_and(|a| a.code != step::SETUP),
         }
     }
 
     pub fn can_redo(&self) -> bool {
-        self.step.is_none() && self.text.redo_action().is_some()
+        self.step.is_none() && self.doc.redo_action().is_some()
     }
 
     /// What the next undo would take back, by its code ([`step`]).
     pub fn undo_code(&self) -> Option<String> {
         match &self.step {
             Some(open) => Some(open.code.clone()),
-            None => self.text.undo_action().map(|a| a.code),
+            None => self.doc.undo_action().map(|a| a.code),
         }
         .filter(|c| c != step::SETUP)
     }
@@ -546,7 +562,7 @@ impl Buffer {
             return None;
         }
         self.end();
-        let changes = self.text.undo();
+        let changes = self.doc.undo();
         self.ink = self.find_ink();
         changes
     }
@@ -556,15 +572,15 @@ impl Buffer {
     pub fn redo(&mut self) -> Option<Changes> {
         self.let_go();
         self.end();
-        let changes = self.text.redo();
+        let changes = self.doc.redo();
         self.ink = self.find_ink();
         changes
     }
 
-    // Ink: strokes pinned to the text (mamre#6)
+    // Ink: strokes pinned to the text (currens#6)
 
     fn find_ink(&self) -> Option<ListId> {
-        match self.text.get(MapId::ROOT, INK) {
+        match self.doc.get(MapId::ROOT, INK) {
             Some(Held::List(list)) => Some(list),
             _ => None,
         }
@@ -577,7 +593,7 @@ impl Buffer {
             return list;
         }
         self.ensure_step();
-        let (list, _) = self.text.set_list(MapId::ROOT, INK).expect("the root is a map");
+        let (list, _) = self.doc.set_list(MapId::ROOT, INK).expect("the root is a map");
         self.ink = Some(list);
         list
     }
@@ -588,13 +604,13 @@ impl Buffer {
     pub fn strokes(&self) -> Vec<(MapId, Option<Option<Range<usize>>>)> {
         let Some(set) = self.ink else { return Vec::new() };
         let pinned: std::collections::HashMap<MapId, Option<Range<usize>>> = self
-            .text
-            .pins(set)
+            .content()
+            .and_then(|c| c.pins(set))
             .unwrap_or_default()
             .into_iter()
             .map(|p| (p.id, p.span.map(|r| Range { start: r.start, end: r.end })))
             .collect();
-        self.text
+        self.doc
             .list(set)
             .unwrap_or_default()
             .into_iter()
@@ -609,41 +625,41 @@ impl Buffer {
     pub fn pin(&mut self, span: Range<usize>, fields: Vec<(&str, Value)>) -> Option<MapId> {
         let set = self.ink_set();
         self.ensure_step();
-        self.text.pin(set, span.start..span.end, fields).ok().map(|(id, _)| id)
+        self.doc.content_mut().pin(set, span.start..span.end, fields).ok().map(|(id, _)| id)
     }
 
     /// A stroke on no text: drawn where there's none to pin it to.
     pub fn add_loose(&mut self, fields: Vec<(&str, Value)>) -> Option<MapId> {
         let set = self.ink_set();
         self.ensure_step();
-        let len = self.text.list(set)?.len();
-        let (id, _) = self.text.add_node(set, len).ok()?;
+        let len = self.doc.list(set)?.len();
+        let (id, _) = self.doc.add_map(set, len).ok()?;
         for (key, value) in fields {
-            let _ = self.text.set(id, key, value).ok()?;
+            let _ = self.doc.set(id, key, value).ok()?;
         }
         Some(id)
     }
 
     /// Takes a stroke off. An undo puts it back as itself.
     pub fn remove_stroke(&mut self, id: MapId) -> bool {
-        let Some((set, index)) = self.text.node_place(id) else { return false };
+        let Some((set, index)) = self.doc.map_place(id) else { return false };
         self.ensure_step();
-        self.text.list_remove(set, index).is_ok()
+        self.doc.list_remove(set, index).is_ok()
     }
 
     /// One of a stroke's fields.
     pub fn field(&self, id: MapId, key: &str) -> Option<Value> {
-        match self.text.get(id, key)? {
+        match self.doc.get(id, key)? {
             Held::Value(v) => Some(v),
             _ => None,
         }
     }
 
-    // Objects set as blocks (mamre#54): each pinned to its paragraph's
+    // Objects set as blocks (currens#54): each pinned to its paragraph's
     // break, in the document's "embeds" set.
 
     fn find_embeds(&self) -> Option<ListId> {
-        match self.text.get(MapId::ROOT, EMBEDS) {
+        match self.doc.get(MapId::ROOT, EMBEDS) {
             Some(Held::List(list)) => Some(list),
             _ => None,
         }
@@ -654,16 +670,16 @@ impl Buffer {
         self.ensure_step();
         let set = match self.find_embeds() {
             Some(set) => set,
-            None => self.text.set_list(MapId::ROOT, EMBEDS).ok()?.0,
+            None => self.doc.set_list(MapId::ROOT, EMBEDS).ok()?.0,
         };
-        self.text.pin(set, at..at + 1, fields).ok().map(|(id, _)| id)
+        self.doc.content_mut().pin(set, at..at + 1, fields).ok().map(|(id, _)| id)
     }
 
     /// Every object, oldest first: its id, and its break's byte while it's
     /// shown (`None` while its paragraph's break is deleted).
     pub fn embeds(&self) -> Vec<(MapId, Option<usize>)> {
         let Some(set) = self.find_embeds() else { return Vec::new() };
-        self.text.pins(set).unwrap_or_default().into_iter().map(|p| (p.id, p.span.map(|r| r.start))).collect()
+        self.content().and_then(|c| c.pins(set)).unwrap_or_default().into_iter().map(|p| (p.id, p.span.map(|r| r.start))).collect()
     }
 
     /// What an object holds: its plain fields, and its lists (a table's
@@ -671,7 +687,7 @@ impl Buffer {
     pub fn embed_entries(&self, id: MapId) -> (Vec<(String, Value)>, Vec<(String, ListId)>) {
         let mut fields = Vec::new();
         let mut lists = Vec::new();
-        for (key, held) in self.text.entries(id) {
+        for (key, held) in self.doc.entries(id) {
             match held {
                 Held::Value(v) => fields.push((key, v)),
                 Held::List(l) => lists.push((key, l)),
@@ -683,7 +699,7 @@ impl Buffer {
 
     /// The plain values in list `list`, in order.
     pub fn list_values(&self, list: ListId) -> Vec<Value> {
-        self.text
+        self.doc
             .list(list)
             .unwrap_or_default()
             .into_iter()
@@ -697,31 +713,31 @@ impl Buffer {
     /// Sets one of an object's fields.
     pub fn set_embed_field(&mut self, id: MapId, key: &str, value: Value) -> bool {
         self.ensure_step();
-        self.text.set(id, key, value).is_ok()
+        self.doc.set(id, key, value).is_ok()
     }
 
     /// An object's list `key`, made if it has none.
     pub fn embed_list(&mut self, id: MapId, key: &str) -> Option<ListId> {
-        if let Some(Held::List(l)) = self.text.get(id, key) {
+        if let Some(Held::List(l)) = self.doc.get(id, key) {
             return Some(l);
         }
         self.ensure_step();
-        self.text.set_list(id, key).ok().map(|(l, _)| l)
+        self.doc.set_list(id, key).ok().map(|(l, _)| l)
     }
 
     pub fn list_insert(&mut self, list: ListId, index: usize, value: Value) -> bool {
         self.ensure_step();
-        self.text.list_insert(list, index, vec![value]).is_ok()
+        self.doc.list_insert(list, index, vec![value]).is_ok()
     }
 
     pub fn list_remove(&mut self, list: ListId, index: usize) -> bool {
         self.ensure_step();
-        self.text.list_remove(list, index).is_ok()
+        self.doc.list_remove(list, index).is_ok()
     }
 
     pub fn list_move(&mut self, list: ListId, from: usize, to: usize) -> bool {
         self.ensure_step();
-        self.text.list_move(list, from, to).is_ok()
+        self.doc.list_move(list, from, to).is_ok()
     }
 
     fn check_range(&self, range: &Range<usize>) -> Result<(), BufferError> {
@@ -778,6 +794,28 @@ impl Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A buffer nothing's been written in has no content in its document,
+    /// and reads as empty text: every reader works on it, opened from its
+    /// file too.
+    #[test]
+    fn a_buffer_with_nothing_written_reads_as_empty_text() {
+        let mut b = Buffer::with_writer("me");
+        let kept = b.history();
+        for mut b in [b, Buffer::open("me", &kept).unwrap()] {
+            assert_eq!((b.len(), b.is_empty()), (0, true));
+            assert_eq!(b.read(0, 0).unwrap().text.to_string(), "");
+            assert_eq!(b.paragraphs(), [Paragraph { starts: None, range: 0..0, kind: Kind::Text, id: None }]);
+            assert_eq!(b.kind_at(0), Kind::Text);
+            assert_eq!((b.isolates(), b.sections(), b.strokes(), b.embeds()), (vec![], vec![], vec![], vec![]));
+            let caret = b.anchor(0).unwrap();
+            assert_eq!(b.position(&caret), Some(0));
+            b.insert(0, "a").unwrap();
+            assert_eq!(b.position(&caret), Some(0));
+            assert!(b.undo().is_some());
+            assert_eq!(b.paragraphs().len(), 1);
+        }
+    }
 
     #[test]
     fn insert_returns_bytes_added() {
