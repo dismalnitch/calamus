@@ -14,7 +14,8 @@ use std::{fmt, range::Range};
 use currens::Doc;
 use currens::text::{Action, Changes, Held, ListId, MapId, TextError, TextRef, Value};
 pub use currens::text::Anchor;
-pub use currens::text::{Direction, Isolate, IsolateId, Kind, Paragraph, Section, SectionId};
+pub use currens::text::{Direction, Isolate, IsolateId};
+pub use crate::outline::{Kind, Paragraph, Section, SectionId};
 use meitar::Rope;
 pub use meitar::{Edge, Unit};
 
@@ -106,6 +107,8 @@ pub enum BufferError {
     /// The paragraph has no line break before it to carry a kind: it's
     /// the text before the first one.
     NoBreak,
+    /// A heading's level is 1 to 15.
+    NotAHeadingLevel(u8),
     /// Bytes from another replica that aren't a message of currens's.
     NotAMessage,
 }
@@ -129,6 +132,7 @@ impl fmt::Display for BufferError {
             BufferError::CrossesIsolate => write!(f, "the range takes part of an isolate"),
             BufferError::NoSuchSection => write!(f, "no such section"),
             BufferError::NoBreak => write!(f, "the paragraph has no line break before it"),
+            BufferError::NotAHeadingLevel(l) => write!(f, "{l} isn't a heading's level (1 to 15)"),
             BufferError::NotAMessage => write!(f, "not a message from another replica"),
         }
     }
@@ -193,12 +197,12 @@ impl Buffer {
     }
 
     /// The document's content: `None` until something's written.
-    fn content(&self) -> Option<TextRef<'_>> {
+    pub(crate) fn content(&self) -> Option<TextRef<'_>> {
         self.doc.content()
     }
 
     /// The text, to read.
-    fn rope(&self) -> &Rope {
+    pub(crate) fn rope(&self) -> &Rope {
         self.content().map_or(&self.empty, |c| c.rope())
     }
 
@@ -365,56 +369,17 @@ impl Buffer {
         self.doc.content_mut().insert_in(at, text, id).map(|_| text.len()).map_err(|_| BufferError::NoSuchIsolate)
     }
 
-    /// Every paragraph, in order, with what it is. A paragraph's kind is
-    /// a mark on the line break that starts it, so the text before the
-    /// first break is always plain.
-    pub fn paragraphs(&self) -> Vec<Paragraph> {
-        // Before anything's written there's still a paragraph to write in.
-        let first = || vec![Paragraph { starts: None, range: 0..0, kind: Kind::Text, id: None }];
-        self.content().map_or_else(first, |c| c.paragraphs())
-    }
-
-    /// What the paragraph a cursor at byte `at` is in is.
-    pub fn kind_at(&self, at: usize) -> Kind {
-        self.content().map_or(Kind::Text, |c| c.kind_at(at))
-    }
-
-    /// Makes the paragraph a cursor at byte `at` is in a `kind`.
-    pub fn set_kind(&mut self, at: usize, kind: Kind) -> Result<(), BufferError> {
-        self.ensure_step();
-        self.check_offset(at)?;
-        self.doc.content_mut().set_kind(at, kind).map(|_| ()).map_err(|_| BufferError::NoBreak)
-    }
-
-    /// The sections the text shows, in order: each a mark on the
-    /// character that starts it, with a level (1 the outermost).
-    pub fn sections(&self) -> Vec<Section> {
-        self.content().map_or_else(Vec::new, |c| c.sections())
-    }
-
-    /// Makes the character at byte `at` start a section at `level` (0: no
-    /// section). Its id is the same through every edit, move and merge.
-    pub fn mark_section(&mut self, at: usize, level: u8) -> Result<SectionId, BufferError> {
-        self.ensure_step();
+    /// Marks the character at byte `at` with `level` (0: takes its mark
+    /// off): what a paragraph's kind and a section are made of (see
+    /// `outline.rs`).
+    pub(crate) fn mark(&mut self, at: usize, level: u8) -> Result<SectionId, BufferError> {
         let len = self.len();
         if at >= len {
             return Err(BufferError::OutOfBounds { at, len });
         }
         self.check_boundary(at)?;
-        self.doc.content_mut().mark_section(at, level).map(|(id, _)| id).map_err(|_| BufferError::OutOfBounds { at, len })
-    }
-
-    /// Where section `id` runs: from its first character to the next
-    /// section at its level or above, or the end.
-    pub fn section_range(&self, id: SectionId) -> Option<Range<usize>> {
-        self.content()?.section_range(id).map(|r| Range { start: r.start, end: r.end })
-    }
-
-    /// Moves section `id`, subsections and all, to byte `to` (an offset
-    /// before the move). To inside itself, or where it is, does nothing.
-    pub fn move_section(&mut self, id: SectionId, to: usize) -> Result<(), BufferError> {
-        let range = self.section_range(id).ok_or(BufferError::NoSuchSection)?;
-        self.move_text(range, to)
+        self.ensure_step();
+        self.doc.content_mut().mark(at, level).map(|(id, _)| id).map_err(|_| BufferError::OutOfBounds { at, len })
     }
 
     /// Moves the text in `range` to byte `to` (an offset before the
@@ -436,7 +401,7 @@ impl Buffer {
     /// that opening never reads past: cut the file back to them before
     /// appending, or what's appended is lost.
     pub fn open_to_append(writer: &str, history: &[u8]) -> Option<(Self, usize)> {
-        Doc::open_to_append(writer, history).ok().map(|(t, good)| (Self::over(t), good))
+        Doc::open_to_append(writer, history).ok().map(|o| (Self::over(o.doc), o.good))
     }
 
     /// What to append to the file the buffer was opened from, or last kept
@@ -751,7 +716,7 @@ impl Buffer {
 
     /// Errors unless `at` is in bounds (the end counts) and a char
     /// boundary.
-    fn check_offset(&self, at: usize) -> Result<(), BufferError> {
+    pub(crate) fn check_offset(&self, at: usize) -> Result<(), BufferError> {
         let len = self.len();
         if at > len {
             return Err(BufferError::OutOfBounds { at, len });
@@ -951,7 +916,8 @@ mod tests {
         assert_eq!(again.len(), back.len());
         // Bytes that aren't a history are nothing.
         assert!(Buffer::open("me", b"abc").is_none());
-        assert!(Buffer::open("me", b"").is_none());
+        // None at all is a text nothing's written in yet.
+        assert!(Buffer::open("me", b"").is_some_and(|b| b.is_empty()));
     }
 
     #[test]

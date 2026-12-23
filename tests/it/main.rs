@@ -13,6 +13,7 @@ mod buffer;
 mod hebrew;
 mod hebrew_marks;
 mod ink;
+mod outline;
 mod package_fonts;
 mod replicas;
 mod undo;

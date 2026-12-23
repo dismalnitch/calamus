@@ -5,6 +5,7 @@ pub mod display;
 pub mod ink;
 pub mod inline;
 pub mod layout;
+pub mod outline;
 pub mod units;
 
 pub mod editor;

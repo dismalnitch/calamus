@@ -138,7 +138,12 @@ fn an_editor_over_an_appended_file_keeps_appending() {
     assert_eq!(over(back).text(), "one two three");
     // And taking the buffer back from the editor keeps its place in the file.
     let mut buffer = again.into_buffer();
+    // Taking it ended the typing's step, which is kept too; then there's
+    // nothing new.
+    file.extend(buffer.append(false));
     assert!(buffer.append(false).is_empty(), "nothing new since the last append");
+    let (back, good) = Buffer::open_to_append("ana@4", &file).unwrap();
+    assert_eq!((over(back).text(), good), ("one two three", file.len()));
 }
 
 #[test]
