@@ -2227,30 +2227,24 @@ pub fn stroke_count_of(buffer: &Buffer) -> usize {
     buffer.strokes().into_iter().filter(|(_, span)| !matches!(span, Some(None))).count()
 }
 
-/// Whether a run of `run` signs after `typed` closes what's still open in
-/// it: each run in `typed` opens (it has text right after it, and no word
-/// right before) or closes one, and the two come out even.
+/// Whether a run of `run` signs after `typed` closes just what `typed`
+/// leaves open. A run with text right before it closes what's open, if
+/// anything is; else, with text right after it, it opens.
 fn closes(typed: &str, sign: char, run: usize) -> bool {
-    let mut due = run;
-    let mut end = typed.len();
-    if typed.ends_with(sign) {
-        return false;
-    }
-    while let Some(last) = typed[..end].rfind(sign) {
-        let start = typed[..=last].trim_end_matches(sign).len();
-        let count = last + 1 - start;
-        let opens = !typed[last + 1..].starts_with(char::is_whitespace)
-            && !typed[..start].ends_with(char::is_alphanumeric);
-        if !opens {
-            due += count;
-        } else if count >= due {
-            return count == due;
-        } else {
-            due -= count;
+    let mut open = 0;
+    let mut at = 0;
+    while let Some(found) = typed[at..].find(sign) {
+        let start = at + found;
+        let end = typed.len() - typed[start..].trim_start_matches(sign).len();
+        let text = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
+        if open > 0 && text(typed[..start].chars().next_back()) {
+            open -= open.min(end - start);
+        } else if text(typed[end..].chars().next()) {
+            open += end - start;
         }
-        end = start;
+        at = end;
     }
-    false
+    open == run
 }
 
 #[cfg(test)]
@@ -3270,6 +3264,12 @@ mod tests {
         );
         // Stars that opened nothing aren't closed.
         assert_eq!(go(&[("2 * 3 ", Some(M::Emphasis)), ("x ", Some(M::Emphasis)), ("y", None)]), "2 * 3 *x* y");
+        // From the middle of a word, and out of one inside the other.
+        assert_eq!(go(&[("un", Some(M::Strong)), ("bold ", Some(M::Strong)), ("x", None)]), "un**bold** x");
+        assert_eq!(
+            go(&[("", Some(M::Strong)), ("a ", Some(M::Emphasis)), ("b ", Some(M::Emphasis)), ("c ", Some(M::Strong)), ("d", None)]),
+            "**a *b* c** d"
+        );
         // Italic inside bold isn't half of bold.
         assert_eq!(go(&[("", Some(M::Strong)), ("", Some(M::Emphasis)), ("x", None)]), "***x***");
     }
@@ -3287,6 +3287,16 @@ mod tests {
         let (plain, wide, narrow) = (page(Preset::Plain), page(Preset::Brill), page(Preset::BrillNarrow));
         assert_ne!(first(&wide), first(&plain));
         assert_eq!(first(&narrow), first(&plain));
+        // A chapter's heading starts at the edge, not centred.
+        let heading = |preset| {
+            let mut e = document("\nOne");
+            e.set_kind_at(1, Kind::Heading(1));
+            e.set_preset(preset);
+            let at = first(&e)[0];
+            at
+        };
+        assert!(heading(Preset::Brill) > heading(Preset::BrillNarrow));
+        assert_eq!(heading(Preset::BrillNarrow), 0);
     }
 
     #[test]

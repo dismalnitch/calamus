@@ -219,8 +219,8 @@ pub enum Preset {
     /// centred.
     Brill,
     /// [`Preset::Brill`] in a column too narrow to justify (a phone's),
-    /// where the spaces would gape: prose and quotations ragged, and what's
-    /// inset, inset less.
+    /// where the spaces would gape: prose, quotations and headings ragged,
+    /// and what's inset, inset less.
     BrillNarrow,
 }
 
@@ -264,7 +264,7 @@ fn look(preset: Preset, kind: Kind, before: Option<Kind>, align: Align) -> Look 
         Preset::BrillNarrow => {
             let wide = look(Preset::Brill, kind, before, align);
             Look {
-                align: if wide.align == Align::Justified { Align::Ragged } else { wide.align },
+                align: if wide.align == Align::Justified || kind.is_heading() { Align::Ragged } else { wide.align },
                 inset: if wide.inset.0 == 0 { wide.inset } else { (1, 1) },
                 ..wide
             }
