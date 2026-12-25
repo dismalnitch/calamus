@@ -300,8 +300,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     /// Bold, italic and bold italic, where the typeface has them.
     private let faceFonts: [CTFont?]
     private var lines: [EditLine] = []
-    /// The text last handed in from outside, or last reported out.
-    private var synced: String
+    private var synced: CalamusSynced
 
     var placeholder = ""
     /// How every paragraph's lines sit across the width: one setting for
@@ -1367,7 +1366,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         fonts = opened.loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, size, nil) }
         faceFonts = opened.faces.fonts(size: size)
         editor = opened.editor
-        synced = opened.text
+        synced = CalamusSynced(opened.text)
         super.init(frame: .zero)
         isDocument = opened.document && editor != nil
         hasInk = opened.hasInk
@@ -1453,13 +1452,12 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     // MARK: From outside
 
     /// The text as it is here.
-    var text: String { editor?.text() ?? synced }
+    var text: String { editor?.text() ?? synced.text }
 
     /// Take text from outside (the block changed somewhere else). Text this
     /// view already has, or already reported, changes nothing.
     func sync(_ text: String) {
-        guard text != synced else { return }
-        synced = text
+        guard synced.isNews(text) else { return }
         guard let editor, editor.text() != text else { return }
         inputDelegate?.textWillChange(self)
         editor.setText(text: text)
@@ -1769,16 +1767,21 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
 
     /// Wraps every change to the text made here: tells the input delegate
     /// before and after, as UIKit requires, then whoever's listening.
-    private func change(_ body: (CalamusEditor) -> Void) {
+    ///
+    /// Not of the keyboard's own changes (`byKeyboard`): it made them. Told
+    /// of each letter as if the text had changed under it, it lost track of
+    /// the word being typed, and a correction that came late went in over
+    /// the words after it.
+    private func change(byKeyboard: Bool = false, _ body: (CalamusEditor) -> Void) {
         guard let editor else { return }
-        inputDelegate?.textWillChange(self)
+        if !byKeyboard { inputDelegate?.textWillChange(self) }
         body(editor)
-        inputDelegate?.textDidChange(self)
+        if !byKeyboard { inputDelegate?.textDidChange(self) }
         reload()
         selectionChanged()
         let now = editor.text()
-        if now != synced {
-            synced = now
+        if now != synced.text {
+            synced.report(now)
             onTextChange?(now)
             edited(editor)
             keepInk()
@@ -1879,7 +1882,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
 
     func insertText(_ text: String) {
         if text == "\n", breakParagraph() { return }
-        change { editor in
+        change(byKeyboard: true) { editor in
             editor.replace(range: editor.marked() ?? editor.selection(), text: text)
         }
     }
@@ -1992,7 +1995,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
         // Picked ink goes before any text does.
         if !inkSelection.isEmpty { return deleteInk() }
         if joinBefore() { return }
-        change { $0.deleteBackward() }
+        change(byKeyboard: true) { $0.deleteBackward() }
     }
 
     // MARK: UITextInput: text and ranges
@@ -2002,7 +2005,7 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     }
 
     func replace(_ range: UITextRange, withText text: String) {
-        change { $0.replace(range: editRange(range), text: text) }
+        change(byKeyboard: true) { $0.replace(range: editRange(range), text: text) }
     }
 
     var selectedTextRange: UITextRange? {
