@@ -1734,7 +1734,15 @@ impl Editor {
     /// nothing selected, the markers go in with the cursor between them.
     /// A link's text is wrapped as `[text]()`, the cursor left in the
     /// parentheses for its url. One step, undone at once.
+    ///
+    /// With nothing selected it's for the typing to come, so at the end of
+    /// a span the cursor steps out past its closing marker instead (spaces
+    /// just typed go out with it), and markers with nothing between them
+    /// yet are taken away.
     pub fn toggle_mark(&mut self, mark: InlineMark) {
+        if self.leave_mark(mark) {
+            return;
+        }
         let sel = self.selection;
         let text = self.text().to_string();
         let found = self
@@ -1780,6 +1788,60 @@ impl Editor {
         if self.is_holding() {
             self.retypeset_now();
         }
+    }
+
+    /// Step out of the `mark` the cursor is at the end of, or take away its
+    /// empty markers. False if the cursor is at neither.
+    ///
+    /// Read from the text, not the spans: `**bold **` isn't bold until its
+    /// space is out, and `****` is nothing at all.
+    fn leave_mark(&mut self, mark: InlineMark) -> bool {
+        let (sign, len) = match mark {
+            InlineMark::Strong => ('*', 2),
+            InlineMark::Emphasis => ('*', 1),
+            InlineMark::Superscript => ('^', 1),
+            InlineMark::Subscript => ('~', 1),
+            InlineMark::Link => return false,
+        };
+        let Range { start: at, end } = self.selection;
+        if at != end {
+            return false;
+        }
+        let text = self.text().to_string();
+        let line = text[..at].rfind('\n').map_or(0, |n| n + 1);
+        let (before, after) = (&text[line..at], &text[at..]);
+        // A run of three is both bold and italic.
+        let run = after.len() - after.trim_start_matches(sign).len();
+        let marked = if len == 2 { run == 2 || run == 3 } else { run == 1 || (sign == '*' && run == 3) };
+        if !marked {
+            return false;
+        }
+        let opened = before.len() - before.trim_end_matches(sign).len();
+        if opened == run {
+            self.begin_step(step::EDIT);
+            self.replace(Range { start: at - len, end: at + len }, "");
+            self.end_step();
+        } else {
+            let typed = before.trim_end_matches([' ', '\t']);
+            let ends_span = (self.display.spans().iter())
+                .any(|s| s.mark == mark && s.markers.len() == 2 && s.markers[1].start == at);
+            if !ends_span && !closes(typed, sign, run) {
+                return false;
+            }
+            let spaces = before[typed.len()..].to_string();
+            let marker = sign.to_string().repeat(len);
+            self.begin_step(step::EDIT);
+            if !spaces.is_empty() {
+                self.replace(Range { start: at - spaces.len(), end: at + len }, &format!("{marker}{spaces}"));
+            }
+            let out = at + len;
+            self.set_selection(Range { start: out, end: out });
+            self.end_step();
+        }
+        if self.is_holding() {
+            self.retypeset_now();
+        }
+        true
     }
 
     /// Room for paragraphs, by the byte they start at: each at least that
@@ -2163,6 +2225,32 @@ pub fn ink_of(buffer: &Buffer) -> Vec<u8> {
 /// How many of a buffer's strokes have their text there (or are on none).
 pub fn stroke_count_of(buffer: &Buffer) -> usize {
     buffer.strokes().into_iter().filter(|(_, span)| !matches!(span, Some(None))).count()
+}
+
+/// Whether a run of `run` signs after `typed` closes what's still open in
+/// it: each run in `typed` opens (it has text right after it, and no word
+/// right before) or closes one, and the two come out even.
+fn closes(typed: &str, sign: char, run: usize) -> bool {
+    let mut due = run;
+    let mut end = typed.len();
+    if typed.ends_with(sign) {
+        return false;
+    }
+    while let Some(last) = typed[..end].rfind(sign) {
+        let start = typed[..=last].trim_end_matches(sign).len();
+        let count = last + 1 - start;
+        let opens = !typed[last + 1..].starts_with(char::is_whitespace)
+            && !typed[..start].ends_with(char::is_alphanumeric);
+        if !opens {
+            due += count;
+        } else if count >= due {
+            return count == due;
+        } else {
+            due -= count;
+        }
+        end = start;
+    }
+    false
 }
 
 #[cfg(test)]
@@ -3150,6 +3238,40 @@ mod tests {
         assert!(after.top - (fleuron.top + fleuron.height) >= em, "room below");
         // Not indented after it, as after a break.
         assert_eq!(after.glyphs[0].x, 0);
+    }
+
+    #[test]
+    fn marks_toggled_while_typing() {
+        use crate::inline::Mark as M;
+        let go = |steps: &[(&str, Option<M>)]| {
+            let mut e = editor("", 400);
+            for (typed, mark) in steps {
+                e.replace(e.selection(), typed);
+                if let Some(mark) = mark {
+                    e.toggle_mark(*mark);
+                }
+            }
+            e.text().to_string()
+        };
+        assert_eq!(
+            go(&[("Plain ", Some(M::Strong)), ("bold ", Some(M::Strong)), ("", Some(M::Emphasis)), ("italic", Some(M::Emphasis)), (" on", None)]),
+            "Plain **bold** *italic* on"
+        );
+        // Changed your mind before typing.
+        assert_eq!(go(&[("a ", Some(M::Strong)), ("", Some(M::Strong)), ("b", None)]), "a b");
+        // Both at once, left one at a time.
+        assert_eq!(
+            go(&[("", Some(M::Strong)), ("", Some(M::Emphasis)), ("both ", Some(M::Strong)), ("one", Some(M::Emphasis)), (" none", None)]),
+            "***both** one* none"
+        );
+        assert_eq!(
+            go(&[("", Some(M::Strong)), ("", Some(M::Emphasis)), ("both ", Some(M::Strong)), ("one ", Some(M::Emphasis)), ("none", None)]),
+            "***both** one* none"
+        );
+        // Stars that opened nothing aren't closed.
+        assert_eq!(go(&[("2 * 3 ", Some(M::Emphasis)), ("x ", Some(M::Emphasis)), ("y", None)]), "2 * 3 *x* y");
+        // Italic inside bold isn't half of bold.
+        assert_eq!(go(&[("", Some(M::Strong)), ("", Some(M::Emphasis)), ("x", None)]), "***x***");
     }
 
     #[test]
