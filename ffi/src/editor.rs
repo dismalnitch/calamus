@@ -310,6 +310,9 @@ pub enum EditPreset {
     /// its first lines indented, headings centred or set apart,
     /// quotations inset.
     Brill,
+    /// Brill's page in a column too narrow to justify (a phone's): prose
+    /// ragged, and what's inset, inset less.
+    BrillNarrow,
 }
 
 impl From<EditPreset> for calamus::editor::Preset {
@@ -317,6 +320,7 @@ impl From<EditPreset> for calamus::editor::Preset {
         match p {
             EditPreset::Plain => Self::Plain,
             EditPreset::Brill => Self::Brill,
+            EditPreset::BrillNarrow => Self::BrillNarrow,
         }
     }
 }

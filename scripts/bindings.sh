@@ -18,7 +18,7 @@ cargo build -q -p calamus-ffi
 GEN="$ROOT/target/swift"
 rm -rf "$GEN" && mkdir -p "$GEN"
 cargo run -q -p uniffi-bindgen -- generate \
-  --library "$ROOT/target/debug/libcalamus_ffi.a" \
+  --library "${CARGO_TARGET_DIR:-$ROOT/target}/debug/libcalamus_ffi.a" \
   --language swift --out-dir "$GEN"
 cp "$GEN/calamus_ffi.swift" "$ROOT/apple/Sources/CalamusFFI/calamus_ffi.swift"
 cp "$GEN/calamus_ffiFFI.h" "$ROOT/apple/Sources/calamus_ffiFFI/include/calamus_ffiFFI.h"

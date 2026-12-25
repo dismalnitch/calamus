@@ -27,8 +27,7 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     /// Bold, italic and bold italic, where the typeface has them.
     private let faceFonts: [CTFont?]
     private var lines: [EditLine] = []
-    /// The text last handed in from outside, or last reported out.
-    private var synced: String
+    private var synced: CalamusSynced
 
     var placeholder = "" { didSet { needsDisplay = true } }
     /// How every paragraph's lines sit across the width: one setting for
@@ -139,7 +138,7 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         fonts = opened.loaded.map { CTFontCreateWithFontDescriptor($0.descriptor, size, nil) }
         faceFonts = opened.faces.fonts(size: size)
         editor = opened.editor
-        synced = opened.text
+        synced = CalamusSynced(opened.text)
         super.init(frame: .zero)
         isDocument = opened.document && editor != nil
         editor?.setStaysPut(on: CalamusSettings.cursorStaysPut.isOn)
@@ -325,13 +324,12 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
     // MARK: From outside
 
     /// The text as it is here.
-    var text: String { editor?.text() ?? synced }
+    var text: String { editor?.text() ?? synced.text }
 
     /// Take text from outside (the block changed somewhere else). Text this
     /// view already has, or already reported, changes nothing.
     func sync(_ text: String) {
-        guard text != synced else { return }
-        synced = text
+        guard synced.isNews(text) else { return }
         guard let editor, editor.text() != text else { return }
         editor.setText(text: text)
         anchor = nil
@@ -529,8 +527,8 @@ final class CalamusTextView: NSView, @preconcurrency NSTextInputClient {
         reload()
         touched()
         let now = editor.text()
-        if now != synced {
-            synced = now
+        if now != synced.text {
+            synced.report(now)
             onTextChange?(now)
             edited(editor)
         }

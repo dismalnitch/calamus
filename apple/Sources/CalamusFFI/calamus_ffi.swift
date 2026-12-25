@@ -4326,6 +4326,11 @@ public enum EditPreset: Equatable, Hashable {
      * quotations inset.
      */
     case brill
+    /**
+     * Brill's page in a column too narrow to justify (a phone's): prose
+     * ragged, and what's inset, inset less.
+     */
+    case brillNarrow
 
 
 
@@ -4351,6 +4356,8 @@ public struct FfiConverterTypeEditPreset: FfiConverterRustBuffer {
         
         case 2: return .brill
         
+        case 3: return .brillNarrow
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -4365,6 +4372,10 @@ public struct FfiConverterTypeEditPreset: FfiConverterRustBuffer {
         
         case .brill:
             writeInt(&buf, Int32(2))
+        
+        
+        case .brillNarrow:
+            writeInt(&buf, Int32(3))
         
         }
     }

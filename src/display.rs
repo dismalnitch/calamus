@@ -218,6 +218,17 @@ pub enum Preset {
     /// quotations inset and a little smaller; code ragged; equations
     /// centred.
     Brill,
+    /// [`Preset::Brill`] in a column too narrow to justify (a phone's),
+    /// where the spaces would gape: prose, quotations and headings ragged,
+    /// and what's inset, inset less.
+    BrillNarrow,
+}
+
+impl Preset {
+    /// Brill's page, in either width.
+    fn is_brill(self) -> bool {
+        matches!(self, Preset::Brill | Preset::BrillNarrow)
+    }
 }
 
 /// The first lines of paragraph `paragraph`, kept: where each ended, in
@@ -250,6 +261,14 @@ fn look(preset: Preset, kind: Kind, before: Option<Kind>, align: Align) -> Look 
     };
     match preset {
         Preset::Plain => plain,
+        Preset::BrillNarrow => {
+            let wide = look(Preset::Brill, kind, before, align);
+            Look {
+                align: if wide.align == Align::Justified || kind.is_heading() { Align::Ragged } else { wide.align },
+                inset: if wide.inset.0 == 0 { wide.inset } else { (1, 1) },
+                ..wide
+            }
+        }
         Preset::Brill => match kind {
             Kind::Text => Look {
                 align: Align::Justified,
@@ -286,7 +305,7 @@ const RUN_INSET: (i64, i64) = (11, 4);
 /// has.
 fn run_room(preset: Preset, kind: Kind, before: Option<Kind>, above: i64, em: i64) -> i64 {
     let set_apart = |k: Kind| matches!(k, Kind::Equation | Kind::Code);
-    let edge = preset == Preset::Brill
+    let edge = preset.is_brill()
         && before.is_some_and(|b| b != kind && (set_apart(kind) || set_apart(b)));
     if !edge || above >= em {
         return above;
@@ -672,8 +691,8 @@ impl Display {
             // A text paragraph that's only an ornament (a fleuron, an
             // asterism, a dinkus) is a section break: Brill centres it, with
             // an em of room either side.
-            let ornament = self.preset == Preset::Brill && kind == Kind::Text && is_ornament(text);
-            let after_ornament = self.preset == Preset::Brill
+            let ornament = self.preset.is_brill() && kind == Kind::Text && is_ornament(text);
+            let after_ornament = self.preset.is_brill()
                 && lines.last().is_some_and(|l: &Line| l.paragraph + 1 == k && self.ornament_before);
             if ornament {
                 look.align = Align::Center;
