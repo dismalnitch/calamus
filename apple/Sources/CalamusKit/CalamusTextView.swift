@@ -180,6 +180,10 @@ final class CalamusTokenizer: UITextInputStringTokenizer {
             return super.isPosition(position, atBoundary: granularity, inDirection: direction)
         }
         let o = view.offset(position)
+        // A paragraph's own ends count as words' too. A tap past the last
+        // word (after its full stop, say) puts the cursor there; told it's
+        // no boundary, UIKit goes looking for one, into the next paragraph.
+        if unit == .word, view.atParagraphEdge(o) { return true }
         if forward(direction) {
             return range(o, unit, forward: false, in: view).map { Int($0.end) == o } ?? false
         }
@@ -1802,6 +1806,14 @@ final class CalamusTextView: UIView, UITextInput, UIGestureRecognizerDelegate, P
     fileprivate func clusterBefore(_ offset: Int) -> Int {
         guard let editor else { return offset }
         return Int(editor.offsetByClusters(offset: UInt32(max(0, offset)), count: -1))
+    }
+
+    /// Whether `offset` is where a paragraph (a line of the text) starts or
+    /// ends.
+    fileprivate func atParagraphEdge(_ offset: Int) -> Bool {
+        let length = Int(editor?.length() ?? 0)
+        guard offset > 0, offset < length else { return true }
+        return text(in: CalamusRange(offset - 1, offset + 1))?.contains("\n") ?? false
     }
 
     private func editRange(_ r: UITextRange) -> EditRange {

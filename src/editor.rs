@@ -3153,6 +3153,21 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_page_is_ragged() {
+        let page = |preset| {
+            let mut e = document(&format!("\n{LONG}\n{LONG}"));
+            e.set_preset(preset);
+            e
+        };
+        // Glyph steps in the first paragraph's first line: ragged, they're
+        // the text's own, as the plain page sets them.
+        let first = |e: &Editor| e.lines().iter().find(|l| !l.glyphs.is_empty()).unwrap().glyphs.iter().map(|g| g.x).collect::<Vec<_>>();
+        let (plain, wide, narrow) = (page(Preset::Plain), page(Preset::Brill), page(Preset::BrillNarrow));
+        assert_ne!(first(&wide), first(&plain));
+        assert_eq!(first(&narrow), first(&plain));
+    }
+
+    #[test]
     fn the_plain_preset_indents_nothing() {
         let e = document(&format!("\n{LONG}\n{LONG}"));
         assert!(e.lines().iter().all(|l| l.glyphs.first().is_none_or(|g| g.x == 0)));
